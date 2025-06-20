@@ -1,0 +1,10 @@
+{
+  "functionAppName": "aitutfunc",
+  "resourceGroupName": "AITut",
+  "subscriptionId": "605abca9-3199-416f-961b-ef7e718510c6",
+  "location": "westus3",
+  "runtime": "4.1039.500.1",
+  "operatingSystem": "Linux",
+  "planName": "WestUS3LinuxDynamicPlan",
+  "planSku": "Y1"
+}
