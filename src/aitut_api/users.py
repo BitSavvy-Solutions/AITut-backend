@@ -391,8 +391,13 @@ def handle_post_user(collection, req_body):
 # @app.function_name(name="users_api")
 # @app.route(route="users/{id?}", methods=["GET", "POST", "PUT", "DELETE"], auth_level=func.AuthLevel.ANONYMOUS)
 
-# MAIN FUNC
 def users_api(req: func.HttpRequest) -> func.HttpResponse:
+    """
+    Handles user-related API requests (GET, POST, PUT, DELETE).
+
+    Routes incoming HTTP requests to the appropriate handler function 
+    based on the HTTP method and optional user ID parameter.
+    """
     logging.info('Python HTTP trigger function processed a request.')
 
     # Get database connection

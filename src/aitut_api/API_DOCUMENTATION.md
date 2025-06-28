@@ -1,19 +1,41 @@
-# Users API Documentation
+# AITUT API Documentation
 
 ## Overview
-This Azure Functions API provides comprehensive user management functionality with MongoDB integration. It supports OAuth authentication (Microsoft and Google) and handles full CRUD operations for user accounts.
+This Azure Functions API provides comprehensive user and course management functionality with MongoDB integration. It supports OAuth authentication (Microsoft and Google) and handles full CRUD operations for user accounts and course management.
 
 ## Base URL
 ```
 https://your-function-app.azurewebsites.net/api
 ```
 
+## Project Structure
+```
+src/
+│ └── aitut_api/
+│   ├── users_api/              # Users endpoint function
+│   │  ├── __init__.py
+│   │  ├── function.json
+│   ├── courses_api/            # Courses endpoint function (upcoming)
+│   │  ├── __init__.py
+│   │  ├── function.json
+│   ├── users.py               # Users function implementation
+│   ├── courses.py             # Courses function implementation (upcoming)
+│   ├── host.json              # Function app configuration
+│   └── requirements.txt       # Python dependencies
+├── db.py                      # Database utilities
+├── user_profile.py            # User profile utilities
+```
+
 ## Authentication
 Currently set to `AuthLevel.ANONYMOUS` - no authentication required for API calls.
 
-## Endpoints
+---
 
-### GET /users
+## Users API
+
+### Endpoints
+
+#### GET /users
 Retrieve all users from the database.
 
 **Request:**
@@ -47,12 +69,12 @@ GET /users
 }
 ```
 
-### GET /users/{id}
+#### GET /users/{id}
 Retrieve a specific user by their userId (email).
 
 **Request:**
 ```http
-GET /users/userId
+GET /users/{userId}
 ```
 
 **Response:**
@@ -78,7 +100,7 @@ GET /users/userId
 }
 ```
 
-### POST /users
+#### POST /users
 Create a new user account.
 
 **Request:**
@@ -123,12 +145,12 @@ Content-Type: application/json
 }
 ```
 
-### PUT /users/{id}
+#### PUT /users/{id}
 Update an existing user's information.
 
 **Request:**
 ```http
-PUT /users/userId
+PUT /users/{userId}
 Content-Type: application/json
 
 {
@@ -170,12 +192,12 @@ Content-Type: application/json
 }
 ```
 
-### DELETE /users/{id}
+#### DELETE /users/{id}
 Delete a user account.
 
 **Request:**
 ```http
-DELETE /users/userId
+DELETE /users/{userId}
 ```
 
 **Response:**
@@ -185,6 +207,29 @@ DELETE /users/userId
   "message": "User user@example.com deleted successfully"
 }
 ```
+
+---
+
+## Courses API (Upcoming)
+
+### Planned Endpoints
+
+#### GET /courses
+Retrieve all courses from the database.
+
+#### GET /courses/{id}
+Retrieve a specific course by courseId.
+
+#### POST /courses
+Create a new course.
+
+#### PUT /courses/{id}
+Update an existing course.
+
+#### DELETE /courses/{id}
+Delete a course.
+
+---
 
 ## Error Responses
 
@@ -233,7 +278,9 @@ DELETE /users/userId
 }
 ```
 
-## Data Model
+---
+
+## Data Models
 
 ### User Schema
 ```json
@@ -255,21 +302,38 @@ DELETE /users/userId
 }
 ```
 
+---
+
 ## Environment Variables Required
 
 - `MONGODB_URI`: MongoDB connection string
 - `DATABASE_NAME`: Name of the MongoDB database
 - `COLLECTION_NAME`: Name of the collection storing user data
+- `COURSES_COLLECTION_NAME`: Name of the collection storing course data (upcoming)
 
-## Function Details
+---
 
-- **Function Name**: `users`
+## Function Configuration
+
+### Users Function
+- **Function Folder**: `users_api/`
+- **Implementation File**: `users.py`
 - **Route**: `/users/{id?}`
 - **Supported Methods**: GET, POST, PUT, DELETE
 - **Auth Level**: Anonymous
 
+### Courses Function (Upcoming)
+- **Function Folder**: `courses_api/`
+- **Implementation File**: `courses.py`
+- **Route**: `/courses/{id?}`
+- **Supported Methods**: GET, POST, PUT, DELETE
+- **Auth Level**: Anonymous
+
+---
+
 ## Features
 
+### Users API
 - **OAuth Integration**: Supports Microsoft and Google OAuth user IDs
 - **Email Validation**: Basic email format validation
 - **Automatic Timestamps**: Tracks join date and last active time
@@ -277,9 +341,14 @@ DELETE /users/userId
 - **Comprehensive Error Handling**: Detailed error messages for debugging
 - **Duplicate Prevention**: Prevents creation of users with existing email addresses
 
+### Courses API (Upcoming)
+---
+
 ## Usage Examples
 
-### Create a new user
+### Users API
+
+#### Create a new user
 ```bash
 curl -X POST https://your-function-app.azurewebsites.net/api/users \
   -H "Content-Type: application/json" \
@@ -291,17 +360,17 @@ curl -X POST https://your-function-app.azurewebsites.net/api/users \
   }'
 ```
 
-### Get all users
+#### Get all users
 ```bash
 curl https://your-function-app.azurewebsites.net/api/users
 ```
 
-### Get specific user
+#### Get specific user
 ```bash
 curl https://your-function-app.azurewebsites.net/api/users/john.doe@example.com
 ```
 
-### Update user
+#### Update user
 ```bash
 curl -X PUT https://your-function-app.azurewebsites.net/api/users/john.doe@example.com \
   -H "Content-Type: application/json" \
@@ -311,16 +380,37 @@ curl -X PUT https://your-function-app.azurewebsites.net/api/users/john.doe@examp
   }'
 ```
 
-### Delete user
+#### Delete user
 ```bash
 curl -X DELETE https://your-function-app.azurewebsites.net/api/users/john.doe@example.com
 ```
 
-## Notes
+---
 
+## Development Notes
+
+### Current Implementation
 - The `userId` field uses the email address as the unique identifier
 - All datetime fields are stored and returned in ISO format
 - The `_id` field from MongoDB is automatically removed from responses
 - Users are assigned both "student" and "mentor" roles by default
 - The API currently allows anonymous access (no authentication required)
-- Optional OAuth fields (`microsoftUserId`, `googleUserId`, etc.) are only included in the document if provided
+- Optional OAuth fields are only included in the document if provided
+
+### Next Steps for Courses API
+1. Create `courses_api/` folder with `__init__.py` and `function.json`
+2. Implement `courses.py` with CRUD operations
+3. Design course enrollment system
+4. Implement instructor-course relationships
+5. Add course search and filtering capabilities
+6. Implement course progress tracking
+
+### Database Collections
+- **users**: Stores user account information
+- **courses**: Will store course information and content
+
+---
+
+## API Versioning
+Current API version: v1 (implicit)
+Future versions will be explicitly versioned in the URL path.
