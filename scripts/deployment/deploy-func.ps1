@@ -84,7 +84,7 @@ function Deploy-AzureFunction {
         }
 
         # Navigate to function app source directory
-        $srcPath = Join-Path $scriptPath "../../src/user_profile_api"
+        $srcPath = Join-Path $scriptPath "../../src/aitut_api"
         Push-Location $srcPath
 
         # Deploy the function
