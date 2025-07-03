@@ -5,7 +5,7 @@ This Azure Functions API provides comprehensive user and course management funct
 
 ## Base URL
 ```
-https://your-function-app.azurewebsites.net/api
+https://aitutfunc.azurewebsites.net/api
 ```
 
 ## Project Structure
@@ -49,7 +49,7 @@ GET /users
   "success": true,
   "data": [
     {
-      "userId": "string",
+      "userId": "uuid-string",
       "email": "string",
       "joinDate": "datetime",
       "preferredLanguage": "string",
@@ -70,7 +70,7 @@ GET /users
 ```
 
 #### GET /users/{id}
-Retrieve a specific user by their userId (email).
+Retrieve a specific user by their userId (UUID).
 
 **Request:**
 ```http
@@ -82,7 +82,7 @@ GET /users/{userId}
 {
   "success": true,
   "data": {
-    "userId": "string",
+    "userId": "uuid-string",
     "email": "string",
     "joinDate": "datetime",
     "preferredLanguage": "string",
@@ -123,7 +123,7 @@ Content-Type: application/json
 **Required Fields:**
 - `email` (string): Valid email address
 - `preferredLanguage` (string): User's preferred language
-- `name` (string): User's display name
+- `name` (string): User's display name (minimum 2 characters, only letters, spaces, hyphens, apostrophes, and periods allowed)
 
 **Optional Fields:**
 - `microsoftUserId` (string): Microsoft OAuth user ID
@@ -135,8 +135,9 @@ Content-Type: application/json
 **Response:**
 ```json
 {
+  "success": true,
   "message": "User created successfully",
-  "userId": "string",
+  "userId": "uuid-string",
   "email": "string",
   "name": "string",
   "preferredLanguage": "string",
@@ -163,7 +164,7 @@ Content-Type: application/json
 **Updatable Fields:**
 - `email` (string): Valid email address
 - `preferredLanguage` (string): User's preferred language
-- `name` (string): User's display name
+- `name` (string): User's display name (minimum 2 characters, validated format)
 - `microsoftUserId` (string): Microsoft OAuth user ID
 - `googleUserId` (string): Google OAuth user ID
 - `authProvider` (string): Authentication provider
@@ -178,7 +179,7 @@ Content-Type: application/json
   "success": true,
   "message": "User updated successfully",
   "data": {
-    "userId": "string",
+    "userId": "uuid-string",
     "email": "string",
     "joinDate": "datetime",
     "preferredLanguage": "string",
@@ -204,7 +205,7 @@ DELETE /users/{userId}
 ```json
 {
   "success": true,
-  "message": "User user@example.com deleted successfully"
+  "message": "User {userId} deleted successfully"
 }
 ```
 
@@ -241,13 +242,27 @@ Delete a course.
   "message": "Missing required fields: email, preferredLanguage, name"
 }
 ```
+```json
+{
+  "success": false,
+  "error": "Invalid name",
+  "message": "Name must be at least 2 characters long"
+}
+```
+```json
+{
+  "success": false,
+  "error": "Invalid name",
+  "message": "Name can only contain letters, spaces, hyphens, apostrophes, and periods"
+}
+```
 
 ### 404 Not Found
 ```json
 {
   "success": false,
   "error": "User not found",
-  "message": "User with ID user@example.com not found"
+  "message": "User with ID {userId} not found"
 }
 ```
 
@@ -261,10 +276,19 @@ Delete a course.
 ```
 
 ### 409 Conflict
+#### POST Error response
 ```json
 {
   "success": false,
   "error": "User already exists",
+  "message": "A user with this email already exists"
+}
+```
+#### PUT Error response
+```json
+{
+  "success": false,
+  "error": "Email already exists",
   "message": "A user with this email already exists"
 }
 ```
@@ -285,7 +309,7 @@ Delete a course.
 ### User Schema
 ```json
 {
-  "userId": "string (email address)",
+  "userId": "string (UUID)",
   "email": "string (email address)",
   "joinDate": "string (ISO timestamp)",
   "preferredLanguage": "string",
@@ -308,8 +332,8 @@ Delete a course.
 
 - `MONGODB_URI`: MongoDB connection string
 - `DATABASE_NAME`: Name of the MongoDB database
-- `COLLECTION_NAME`: Name of the collection storing user data
-- `COURSES_COLLECTION_NAME`: Name of the collection storing course data (upcoming)
+- `USERS_COLLECTION_NAME`: Name of the collection storing user data
+- `COURSES_COLLECTION_NAME`: Name of the collection storing course data (created)
 
 ---
 
@@ -322,7 +346,7 @@ Delete a course.
 - **Supported Methods**: GET, POST, PUT, DELETE
 - **Auth Level**: Anonymous
 
-### Courses Function (Upcoming)
+### Courses Function (Ongoing)
 - **Function Folder**: `courses_api/`
 - **Implementation File**: `courses.py`
 - **Route**: `/courses/{id?}`
@@ -335,11 +359,14 @@ Delete a course.
 
 ### Users API
 - **OAuth Integration**: Supports Microsoft and Google OAuth user IDs
-- **Email Validation**: Basic email format validation
+- **Email Validation**: Basic email format validation with uniqueness check
+- **Name Validation**: Enforces minimum length and valid character patterns
+- **UUID Generation**: Automatically generates UUID for new users instead of using email
 - **Automatic Timestamps**: Tracks join date and last active time
 - **Flexible Updates**: Only updates provided fields in PUT requests
 - **Comprehensive Error Handling**: Detailed error messages for debugging
 - **Duplicate Prevention**: Prevents creation of users with existing email addresses
+- **Enhanced Validation**: Stricter validation for name fields and email uniqueness
 
 ### Courses API (Upcoming)
 ---
@@ -350,7 +377,7 @@ Delete a course.
 
 #### Create a new user
 ```bash
-curl -X POST https://your-function-app.azurewebsites.net/api/users \
+curl -X POST https://aitutfunc.azurewebsites.net/api/users \
   -H "Content-Type: application/json" \
   -d '{
     "email": "john.doe@example.com",
@@ -362,17 +389,17 @@ curl -X POST https://your-function-app.azurewebsites.net/api/users \
 
 #### Get all users
 ```bash
-curl https://your-function-app.azurewebsites.net/api/users
+curl https://aitutfunc.azurewebsites.net/api/users
 ```
 
 #### Get specific user
 ```bash
-curl https://your-function-app.azurewebsites.net/api/users/john.doe@example.com
+curl https://aitutfunc.azurewebsites.net/api/users/john.doe@example.com
 ```
 
-#### Update user
+#### Update user (using UUID)
 ```bash
-curl -X PUT https://your-function-app.azurewebsites.net/api/users/john.doe@example.com \
+curl -X PUT https://aitutfunc.azurewebsites.net/api/users/{id?} \
   -H "Content-Type: application/json" \
   -d '{
     "name": "John Updated",
@@ -380,9 +407,9 @@ curl -X PUT https://your-function-app.azurewebsites.net/api/users/john.doe@examp
   }'
 ```
 
-#### Delete user
+#### Delete user (using UUID)
 ```bash
-curl -X DELETE https://your-function-app.azurewebsites.net/api/users/john.doe@example.com
+curl -X DELETE https://aitutfunc.azurewebsites.net/api/users/{id?}
 ```
 
 ---
@@ -390,24 +417,33 @@ curl -X DELETE https://your-function-app.azurewebsites.net/api/users/john.doe@ex
 ## Development Notes
 
 ### Current Implementation
-- The `userId` field uses the email address as the unique identifier
+- The `userId` field now uses UUID instead of email as the unique identifier
+- User lookup by email is handled separately from userId
+- Enhanced name validation with regex pattern matching
+- Email uniqueness validation during updates
 - All datetime fields are stored and returned in ISO format
 - The `_id` field from MongoDB is automatically removed from responses
 - Users are assigned both "student" and "mentor" roles by default
 - The API currently allows anonymous access (no authentication required)
 - Optional OAuth fields are only included in the document if provided
 
-### Next Steps for Courses API
-1. Create `courses_api/` folder with `__init__.py` and `function.json`
-2. Implement `courses.py` with CRUD operations
-3. Design course enrollment system
-4. Implement instructor-course relationships
-5. Add course search and filtering capabilities
-6. Implement course progress tracking
+### Key Changes from Previous Version
+1. UUID Implementation: userId now generates UUID instead of using email
+2. Enhanced Name Validation:
+  - Minimum 2 characters required
+  - Only allows letters, spaces, hyphens, apostrophes, and periods
+  - Added Regex for character validation of name field
+3. Email Uniqueness: Additional validation to prevent duplicate emails during updates
+4. Improved Error Messages: More specific error messages for validation failures
+5. User Lookup: Users are now looked up by UUID rather than email
 
-### Database Collections
-- **users**: Stores user account information
-- **courses**: Will store course information and content
+### Next Steps for Courses API
+1. Create `courses_api/` folder with `__init__.py` and `function.json` (ongoing)
+2. Implement `courses.py` with CRUD operations (ongoing)
+3. Design course enrollment system (ongoing)
+4. Implement instructor-course relationships 
+5. Add course search and filtering capabilities
+6. Implement course progress tracking 
 
 ---
 

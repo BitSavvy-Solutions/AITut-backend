@@ -1,5 +1,5 @@
 import azure.functions as func
-import os, json, datetime, logging
+import os, json, datetime, logging, uuid, re
 from pymongo import MongoClient
 from datetime import datetime, timezone
 
@@ -97,7 +97,7 @@ def handle_get_users(collection, user_id=None):
             json.dumps({
                 "success": False,
                 "error": "Database operation failed",
-                "message": "An unexpected error occured. Please try again later."
+                "message": "An unexpected error occurred. Please try again later."
             }), 
             status_code=500, 
             mimetype="application/json"
@@ -144,12 +144,67 @@ def handle_put_user(collection, user_id, req_body):
                     status_code=400,
                     mimetype="application/json"
                 )
+            
+            # addtnl check: if another user has the same email
+            email_check = collection.find_one({
+                "email": req_body["email"],
+                "userId": {"$ne": user_id}
+            })
+            if email_check:
+                return func.HttpResponse(
+                    json.dumps({
+                        "success": False,
+                        "error": "Email already exists",
+                        "message": "A user with this email already exists"
+                    }),
+                    status_code=409,
+                    mimetype="application/json"
+                )
             update_data["email"] = req_body["email"]
         
         if "preferredLanguage" in req_body:
             update_data["preferredLanguage"] = req_body["preferredLanguage"]
         
         if "name" in req_body:
+            # validate name field
+            name = req_body["name"]
+            if not name or not name.strip():
+                return func.HttpResponse(
+                    json.dumps({
+                        "success": False,
+                        "error": "Invalid name",
+                        "message": "Name cannot be empty"
+                    }),
+                    status_code=400,
+                    mimetype="application/json"
+                )
+            
+            # check for min length
+            name = name.strip()
+            if len(name) < 2:
+                return func.HttpResponse(
+                    json.dumps({
+                        "success": False,
+                        "error": "Invalid name",
+                        "message": "Name must be at least 2 characters long"
+                    }),
+                    status_code=400,
+                    mimetype="application/json"
+                )
+            
+            # Check if name contains only valid characters for names
+            # Allow letters, spaces, hyphens, apostrophes, and periods
+            if not re.match(r"^[a-zA-ZÀ-ÿ\s\-'.]+$", name):
+                return func.HttpResponse(
+                    json.dumps({
+                        "success": False,
+                        "error": "Invalid name",
+                        "message": "Name can only contain letters, spaces, hyphens, apostrophes, and periods"
+                    }),
+                    status_code=400,
+                    mimetype="application/json"
+                )
+                        
             update_data["profile.name"] = req_body["name"]
         
         if "microsoftUserId" in req_body:
@@ -325,8 +380,11 @@ def handle_post_user(collection, req_body):
     last_login = req_body.get("lastLogin")
     
     try:
-        # Check if user already exists
-        existing_user = collection.find_one({"userId": email})
+        # Generate UUID for new user
+        new_user_id = str(uuid.uuid4())
+
+        # Check if user already exists by email
+        existing_user = collection.find_one({"email": email})
         if existing_user:
             return func.HttpResponse(
                 json.dumps({
@@ -340,7 +398,7 @@ def handle_post_user(collection, req_body):
 
         # user model with OAuth fields
         user_doc = {
-            "userId": email,
+            "userId": new_user_id,    # changed all value instance of email to uuid variable
             "email": email,
             "joinDate": datetime.now(timezone.utc),
             "preferredLanguage": language,
@@ -363,8 +421,9 @@ def handle_post_user(collection, req_body):
         
         return func.HttpResponse(
             json.dumps({
+                "success": True,
                 "message": "User created successfully",
-                "userId": email,
+                "userId": new_user_id,
                 "email": email,
                 "name": name,
                 "preferredLanguage": language,
@@ -381,16 +440,13 @@ def handle_post_user(collection, req_body):
             json.dumps({
                 "success": False,
                 "error": "Database operation failed",
-                "message": "An expected error occured. Please try again later."
+                "message": "An unexpected error occurred. Please try again later."
             }), 
             status_code=500, 
             mimetype="application/json"
         )
     
         
-# @app.function_name(name="users_api")
-# @app.route(route="users/{id?}", methods=["GET", "POST", "PUT", "DELETE"], auth_level=func.AuthLevel.ANONYMOUS)
-
 def users_api(req: func.HttpRequest) -> func.HttpResponse:
     """
     Handles user-related API requests (GET, POST, PUT, DELETE).
