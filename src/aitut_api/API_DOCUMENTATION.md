@@ -11,19 +11,27 @@ https://aitutfunc.azurewebsites.net/api
 ## Project Structure
 ```
 src/
-│ └── aitut_api/
+├── aitut_api/
 │   ├── users_api/              # Users endpoint function
 │   │  ├── __init__.py
 │   │  ├── function.json
-│   ├── courses_api/            # Courses endpoint function (upcoming)
+│   ├── courses_api/            # Courses endpoint function
+│   │  ├── __init__.py
+│   │  ├── function.json
+│   ├── modules_api/            # Modules endpoint function
+│   │  ├── __init__.py
+│   │  ├── function.json
+│   ├── chapters_api/           # Chapters endpoint function
 │   │  ├── __init__.py
 │   │  ├── function.json
 │   ├── users.py               # Users function implementation
-│   ├── courses.py             # Courses function implementation (upcoming)
+│   ├── courses.py             # Courses function implementation
+│   ├── modules.py             # Modules function implementation
+│   ├── chapters.py            # Chapters function implementation
+│   ├── db.py                  # Database utilities (moved here)
 │   ├── host.json              # Function app configuration
 │   └── requirements.txt       # Python dependencies
-├── db.py                      # Database utilities
-├── user_profile.py            # User profile utilities
+└── user_profile.py            # User profile utilities
 ```
 
 ## Authentication
@@ -211,24 +219,296 @@ DELETE /users/{userId}
 
 ---
 
-## Courses API (Upcoming)
+## Courses API
 
-### Planned Endpoints
+### Endpoints
 
 #### GET /courses
 Retrieve all courses from the database.
 
+**Request:**
+```http
+GET /courses
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "title": "Introduction to Python",
+      "description": "Learn Python programming from scratch",
+      "slug": "intro-to-python",
+      "created_at": "2025-01-15T10:30:00Z",
+      "updated_at": "2025-01-15T10:30:00Z"
+    }
+  ],
+  "count": 1
+}
+```
+
 #### GET /courses/{id}
-Retrieve a specific course by courseId.
+Retrieve a specific course by MongoDB ObjectId with joined modules and chapters.
+
+**Request:**
+```http
+GET /courses/{courseId}
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "data": {
+    "_id": "507f1f77bcf86cd799439011",
+    "title": "Introduction to Python",
+    "description": "Learn Python programming from scratch",
+    "slug": "intro-to-python",
+    "created_at": "2025-01-15T10:30:00Z",
+    "updated_at": "2025-01-15T10:30:00Z",
+    "modules": [
+      {
+        "moduleId": "module-001",
+        "title": "Getting Started",
+        "courseId": "507f1f77bcf86cd799439011"
+      }
+    ],
+    "all_chapters": [
+      {
+        "moduleId": "module-001",
+        "title": "Introduction to Variables"
+      }
+    ]
+  }
+}
+```
 
 #### POST /courses
 Create a new course.
 
+**Request:**
+```http
+POST /courses
+Content-Type: application/json
+
+{
+  "title": "Introduction to Python",
+  "description": "Learn Python programming from scratch",
+  "slug": "intro-to-python"
+}
+```
+
+**Required Fields:**
+- `title` (string): Course title
+- `description` (string): Course description
+- `slug` (string): URL-friendly identifier
+
+**Response:**
+```json
+{
+  "success": true,
+  "message": "Course created"
+}
+```
+
 #### PUT /courses/{id}
 Update an existing course.
 
+**Request:**
+```http
+PUT /courses/{courseId}
+Content-Type: application/json
+
+{
+  "title": "Updated Course Title",
+  "description": "Updated description"
+}
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "message": "Course updated"
+}
+```
+
 #### DELETE /courses/{id}
-Delete a course.
+Delete a course and cascade delete all related modules and chapters.
+
+**Request:**
+```http
+DELETE /courses/{courseId}
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "message": "Course and related data deleted"
+}
+```
+
+---
+
+## Modules API
+
+### Endpoints
+
+#### GET /modules
+Retrieve all modules from the database.
+
+**Request:**
+```http
+GET /modules
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "courseId": "507f1f77bcf86cd799439011",
+      "title": "Getting Started",
+      "moduleId": "module-001",
+      "created_at": "2025-01-15T10:30:00Z",
+      "updated_at": "2025-01-15T10:30:00Z"
+    }
+  ]
+}
+```
+
+#### GET /modules?courseId={courseId}
+Retrieve modules for a specific course.
+
+**Request:**
+```http
+GET /modules?courseId=507f1f77bcf86cd799439011
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "courseId": "507f1f77bcf86cd799439011",
+      "title": "Getting Started",
+      "moduleId": "module-001",
+      "created_at": "2025-01-15T10:30:00Z",
+      "updated_at": "2025-01-15T10:30:00Z"
+    }
+  ]
+}
+```
+
+#### POST /modules
+Create a new module.
+
+**Request:**
+```http
+POST /modules
+Content-Type: application/json
+
+{
+  "courseId": "507f1f77bcf86cd799439011",
+  "title": "Getting Started",
+  "moduleId": "module-001"
+}
+```
+
+**Required Fields:**
+- `courseId` (string): MongoDB ObjectId of the parent course
+- `title` (string): Module title
+- `moduleId` (string): Unique module identifier
+
+**Response:**
+```json
+{
+  "success": true,
+  "message": "Module created"
+}
+```
+
+---
+
+## Chapters API
+
+### Endpoints
+
+#### GET /chapters
+Retrieve all chapters from the database.
+
+**Request:**
+```http
+GET /chapters
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "moduleId": "module-001",
+      "title": "Introduction to Variables",
+      "created_at": "2025-01-15T10:30:00Z",
+      "updated_at": "2025-01-15T10:30:00Z"
+    }
+  ]
+}
+```
+
+#### GET /chapters?moduleId={moduleId}
+Retrieve chapters for a specific module.
+
+**Request:**
+```http
+GET /chapters?moduleId=module-001
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "moduleId": "module-001",
+      "title": "Introduction to Variables",
+      "created_at": "2025-01-15T10:30:00Z",
+      "updated_at": "2025-01-15T10:30:00Z"
+    }
+  ]
+}
+```
+
+#### POST /chapters
+Create a new chapter.
+
+**Request:**
+```http
+POST /chapters
+Content-Type: application/json
+
+{
+  "moduleId": "module-001",
+  "title": "Introduction to Variables"
+}
+```
+
+**Required Fields:**
+- `moduleId` (string): Unique module identifier
+- `title` (string): Chapter title
+
+**Response:**
+```json
+{
+  "success": true,
+  "message": "Chapter created"
+}
+```
 
 ---
 
@@ -252,8 +532,8 @@ Delete a course.
 ```json
 {
   "success": false,
-  "error": "Invalid name",
-  "message": "Name can only contain letters, spaces, hyphens, apostrophes, and periods"
+  "error": "Invalid JSON",
+  "message": "Request body must be valid JSON"
 }
 ```
 
@@ -263,6 +543,12 @@ Delete a course.
   "success": false,
   "error": "User not found",
   "message": "User with ID {userId} not found"
+}
+```
+```json
+{
+  "success": false,
+  "error": "Course not found"
 }
 ```
 
@@ -301,6 +587,13 @@ Delete a course.
   "message": "An unexpected error occurred. Please try again later."
 }
 ```
+```json
+{
+  "success": false,
+  "error": "Database connection failed",
+  "message": "Unable to connect to course collection (via get_collection)"
+}
+```
 
 ---
 
@@ -326,14 +619,120 @@ Delete a course.
 }
 ```
 
+### Course Schema
+```json
+{
+  "_id": "string (MongoDB ObjectId)",
+  "title": "string",
+  "description": "string",
+  "slug": "string",
+  "created_at": "string (ISO timestamp)",
+  "updated_at": "string (ISO timestamp)"
+}
+```
+
+### Module Schema
+```json
+{
+  "courseId": "string (MongoDB ObjectId)",
+  "title": "string",
+  "moduleId": "string",
+  "created_at": "string (ISO timestamp)",
+  "updated_at": "string (ISO timestamp)"
+}
+```
+
+### Chapter Schema
+```json
+{
+  "moduleId": "string",
+  "title": "string",
+  "created_at": "string (ISO timestamp)",
+  "updated_at": "string (ISO timestamp)"
+}
+```
+
+### Extended Course Schema (Future Implementation)
+```json
+{
+  "courseId": "string (UUID)",
+  "title": "string",
+  "description": "string",
+  "slug": "string",
+  "instructor_name": "string",
+  "difficulty_level": "string",
+  "duration_hours": 1.5,
+  "category": "string",
+  "tags": ["string"],
+  "thumbnail_url": "string (URL)",
+  "is_published": true,
+  "created_at": "string (ISO timestamp)",
+  "updated_at": "string (ISO timestamp)",
+  "module_ids": ["string (ObjectId)"]
+}
+```
+
+### Extended Module Schema (Future Implementation)
+```json
+{
+  "moduleId": "string (UUID)",
+  "title": "string",
+  "order": 1,
+  "summary_url": "string (URL)",
+  "course_id": "string (ObjectId)",
+  "learning_objectives": "string",
+  "time_duration": 60,
+  "is_preview": true,
+  "module_type": "string",
+  "created_at": "string (ISO timestamp)",
+  "updated_at": "string (ISO timestamp)"
+}
+```
+
+### Extended Chapter Schema (Future Implementation)
+```json
+{
+  "chapterId": "string (UUID)",
+  "title": "string",
+  "order": 1,
+  "module_id": "string (ObjectId)",
+  "homework": "string",
+  "description": "string",
+  "is_completed": false,
+  "duration_minutes": 30,
+  "video_quality": "string",
+  "created_at": "string (ISO timestamp)",
+  "updated_at": "string (ISO timestamp)"
+}
+```
+
+### Material Schema (Future Implementation)
+```json
+{
+  "materialId": "string (UUID)",
+  "type": "string",
+  "title": "string",
+  "url": "string (URL)",
+  "content": "string",
+  "chapter_id": "string (ObjectId)",
+  "file_size_mb": 12.5,
+  "format": "string",
+  "access_level": "string",
+  "upload_date": "string (ISO timestamp)"
+}
+```
+
 ---
 
 ## Environment Variables Required
 
 - `MONGODB_URI`: MongoDB connection string
-- `DATABASE_NAME`: Name of the MongoDB database
+- `USERS_DB_NAME`: Name of the MongoDB database (users)
 - `USERS_COLLECTION_NAME`: Name of the collection storing user data
-- `COURSES_COLLECTION_NAME`: Name of the collection storing course data (created)
+- `COURSE_DB_NAME`: Name of the MongoDB database (courses)
+- `COURSE_COLLECTION_NAME`: Name of the collection storing course data
+- `MODULES_COLLECTION_NAME`: Name of the collection storing module data
+- `CHAPTERS_COLLECTION_NAME`: Name of the collection storing chapter data
 
 ---
 
@@ -346,11 +745,25 @@ Delete a course.
 - **Supported Methods**: GET, POST, PUT, DELETE
 - **Auth Level**: Anonymous
 
-### Courses Function (Ongoing)
+### Courses Function
 - **Function Folder**: `courses_api/`
 - **Implementation File**: `courses.py`
 - **Route**: `/courses/{id?}`
 - **Supported Methods**: GET, POST, PUT, DELETE
+- **Auth Level**: Anonymous
+
+### Modules Function
+- **Function Folder**: `modules_api/`
+- **Implementation File**: `modules.py`
+- **Route**: `/modules`
+- **Supported Methods**: GET, POST
+- **Auth Level**: Anonymous
+
+### Chapters Function
+- **Function Folder**: `chapters_api/`
+- **Implementation File**: `chapters.py`
+- **Route**: `/chapters`
+- **Supported Methods**: GET, POST
 - **Auth Level**: Anonymous
 
 ---
@@ -368,7 +781,26 @@ Delete a course.
 - **Duplicate Prevention**: Prevents creation of users with existing email addresses
 - **Enhanced Validation**: Stricter validation for name fields and email uniqueness
 
-### Courses API (Upcoming)
+### Courses API
+- **Complete CRUD Operations**: Create, Read, Update, Delete courses
+- **Hierarchical Data**: Supports course → module → chapter relationships
+- **Aggregation Pipeline**: GET single course includes joined modules and chapters
+- **Cascade Delete**: Deleting a course removes all associated modules and chapters
+- **Automatic Timestamps**: Tracks creation and update times
+- **MongoDB Integration**: Uses ObjectId for course identification
+- **Comprehensive Error Handling**: Detailed error responses for all operations
+
+### Modules API
+- **Course Association**: Links modules to parent courses via courseId
+- **Filtering**: Supports filtering modules by courseId
+- **Unique Identification**: Uses custom moduleId for referencing
+- **Automatic Timestamps**: Tracks creation and update times
+
+### Chapters API
+- **Module Association**: Links chapters to parent modules via moduleId
+- **Filtering**: Supports filtering chapters by moduleId
+- **Automatic Timestamps**: Tracks creation and update times
+
 ---
 
 ## Usage Examples
@@ -394,12 +826,12 @@ curl https://aitutfunc.azurewebsites.net/api/users
 
 #### Get specific user
 ```bash
-curl https://aitutfunc.azurewebsites.net/api/users/john.doe@example.com
+curl https://aitutfunc.azurewebsites.net/api/users/{userId}
 ```
 
-#### Update user (using UUID)
+#### Update user
 ```bash
-curl -X PUT https://aitutfunc.azurewebsites.net/api/users/{id?} \
+curl -X PUT https://aitutfunc.azurewebsites.net/api/users/{userId} \
   -H "Content-Type: application/json" \
   -d '{
     "name": "John Updated",
@@ -407,43 +839,117 @@ curl -X PUT https://aitutfunc.azurewebsites.net/api/users/{id?} \
   }'
 ```
 
-#### Delete user (using UUID)
+#### Delete user
 ```bash
-curl -X DELETE https://aitutfunc.azurewebsites.net/api/users/{id?}
+curl -X DELETE https://aitutfunc.azurewebsites.net/api/users/{userId}
+```
+
+### Courses API
+
+#### Create a new course
+```bash
+curl -X POST https://aitutfunc.azurewebsites.net/api/courses \
+  -H "Content-Type: application/json" \
+  -d '{
+    "title": "Introduction to Python",
+    "description": "Learn Python programming from scratch",
+    "slug": "intro-to-python"
+  }'
+```
+
+#### Get all courses
+```bash
+curl https://aitutfunc.azurewebsites.net/api/courses
+```
+
+#### Get specific course with modules and chapters
+```bash
+curl https://aitutfunc.azurewebsites.net/api/courses/{courseId}
+```
+
+#### Update course
+```bash
+curl -X PUT https://aitutfunc.azurewebsites.net/api/courses/{courseId} \
+  -H "Content-Type: application/json" \
+  -d '{
+    "title": "Updated Course Title",
+    "description": "Updated description"
+  }'
+```
+
+#### Delete course
+```bash
+curl -X DELETE https://aitutfunc.azurewebsites.net/api/courses/{courseId}
+```
+
+### Modules API
+
+#### Create a new module
+```bash
+curl -X POST https://aitutfunc.azurewebsites.net/api/modules \
+  -H "Content-Type: application/json" \
+  -d '{
+    "courseId": "507f1f77bcf86cd799439011",
+    "title": "Getting Started",
+    "moduleId": "module-001"
+  }'
+```
+
+#### Get modules for a course
+```bash
+curl https://aitutfunc.azurewebsites.net/api/modules?courseId=507f1f77bcf86cd799439011
+```
+
+### Chapters API
+
+#### Create a new chapter
+```bash
+curl -X POST https://aitutfunc.azurewebsites.net/api/chapters \
+  -H "Content-Type: application/json" \
+  -d '{
+    "moduleId": "module-001",
+    "title": "Introduction to Variables"
+  }'
+```
+
+#### Get chapters for a module
+```bash
+curl https://aitutfunc.azurewebsites.net/api/chapters?moduleId=module-001
 ```
 
 ---
 
 ## Development Notes
 
-### Current Implementation
-- The `userId` field now uses UUID instead of email as the unique identifier
-- User lookup by email is handled separately from userId
-- Enhanced name validation with regex pattern matching
-- Email uniqueness validation during updates
-- All datetime fields are stored and returned in ISO format
-- The `_id` field from MongoDB is automatically removed from responses
-- Users are assigned both "student" and "mentor" roles by default
-- The API currently allows anonymous access (no authentication required)
-- Optional OAuth fields are only included in the document if provided
+### Current Implementation Status
+- **Users API**: ✅ Complete with full CRUD operations
+- **Courses API**: ✅ Complete with full CRUD operations and aggregation
+- **Modules API**: ✅ Complete with GET and POST operations
+- **Chapters API**: ✅ Complete with GET and POST operations
 
-### Key Changes from Previous Version
-1. UUID Implementation: userId now generates UUID instead of using email
-2. Enhanced Name Validation:
-  - Minimum 2 characters required
-  - Only allows letters, spaces, hyphens, apostrophes, and periods
-  - Added Regex for character validation of name field
-3. Email Uniqueness: Additional validation to prevent duplicate emails during updates
-4. Improved Error Messages: More specific error messages for validation failures
-5. User Lookup: Users are now looked up by UUID rather than email
+### Key Implementation Details
+1. **UUID Implementation**: userId uses UUID instead of email as unique identifier
+2. **MongoDB Integration**: Courses use ObjectId for database operations
+3. **Hierarchical Relationships**: Course → Module → Chapter structure implemented
+4. **Cascade Operations**: Deleting courses removes all related modules and chapters
+5. **Aggregation Pipeline**: Single course retrieval includes joined modules and chapters
+6. **Enhanced Validation**: Comprehensive validation for all required fields
+7. **Error Handling**: Detailed error responses for debugging and user feedback
 
-### Next Steps for Courses API
-1. Create `courses_api/` folder with `__init__.py` and `function.json` (ongoing)
-2. Implement `courses.py` with CRUD operations (ongoing)
-3. Design course enrollment system (ongoing)
-4. Implement instructor-course relationships 
-5. Add course search and filtering capabilities
-6. Implement course progress tracking 
+### API Status
+- **Testing Status**: ⚠️ APIs are currently in development/testing phase
+- **Authentication**: Currently allows anonymous access (no authentication required)
+- **Database**: MongoDB integration fully implemented
+- **Timestamps**: All entities automatically track creation and update times
+
+### Next Steps
+1. Implement PUT/DELETE operations for modules and chapters
+2. Add course enrollment system
+3. Implement instructor-course relationships
+4. Add course search and filtering capabilities
+5. Implement course progress tracking
+6. Add authentication and authorization
+7. Implement materials API for chapter content
 
 ---
 

@@ -1,5 +1,5 @@
 from bson.objectid import ObjectId
-from db import collection
+from aitut_api.db import collection
 
 class UserProfileDB:
     def __init__(self):

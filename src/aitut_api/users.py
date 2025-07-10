@@ -1,40 +1,21 @@
 import azure.functions as func
-import os, json, datetime, logging, uuid, re
-from pymongo import MongoClient
+import sys, os, json, datetime, logging, uuid, re
 from datetime import datetime, timezone
+
+# 1. Add local relative path (for local dev)
+local_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "."))
+if local_path not in sys.path:
+    sys.path.append(local_path)
+
+# 2. Add Azure deployment path (for live Azure)
+azure_path = "/home/site/wwwroot"
+if azure_path not in sys.path:
+    sys.path.append(azure_path)
+
+from db import get_collection
 
 app = func.FunctionApp()
 
-# initialize MongoDB client - reuse accross function calls
-def get_database():
-    try:
-        logging.info("Starting get_database function") #remove
-
-        connection_string = os.getenv("MONGODB_URI")
-        database_name = os.getenv("DATABASE_NAME") #remove
-        
-        if not connection_string:
-            logging.error("MONGODB_URI environment variable not set")
-            return None
-        
-        #remove
-        if not database_name:
-            logging.error("DATABASE_NAME environment variable not set")
-            return None
-
-        logging.info("Creating MongoDB client...") #remove
-        client = MongoClient(connection_string)
-
-        logging.info("Getting database...") #remove
-        db = client[os.getenv("DATABASE_NAME")]
-
-        logging.info("Database connection successful")  #remove
-        return db
-    except Exception as e:
-        logging.error(f"Database connection failed: {str(e)}")
-        logging.error(f"Exception type: {type(e).__name__}")  #remove
-        return None
-    
 """
 API User management
 ----
@@ -457,19 +438,17 @@ def users_api(req: func.HttpRequest) -> func.HttpResponse:
     logging.info('Python HTTP trigger function processed a request.')
 
     # Get database connection
-    db = get_database()
-    if db is None:
+    collection = get_collection("USER_DB_NAME", "USER_COLLECTION_NAME")
+    if collection is None:
         return func.HttpResponse(
             json.dumps({
                 "success": False,
                 "error": "Database connection failed",
-                "message": "Unable to connect to database."
+                "message": "Unable to connect to user collection."
             }),
             status_code=500,
             mimetype="application/json"
         )
-    
-    collection = db[os.getenv("COLLECTION_NAME")]
 
     """
     METHOD ROUTING
