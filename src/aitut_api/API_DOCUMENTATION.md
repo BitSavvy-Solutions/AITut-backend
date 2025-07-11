@@ -622,7 +622,7 @@ Content-Type: application/json
 ### Course Schema
 ```json
 {
-  "_id": "string (MongoDB ObjectId)",
+  "courseId": "string (UUID)",
   "title": "string",
   "description": "string",
   "slug": "string",
@@ -634,9 +634,9 @@ Content-Type: application/json
 ### Module Schema
 ```json
 {
-  "courseId": "string (MongoDB ObjectId)",
+  "courseId": "string (UUID)",
   "title": "string",
-  "moduleId": "string",
+  "moduleId": "string (UUID)",
   "created_at": "string (ISO timestamp)",
   "updated_at": "string (ISO timestamp)"
 }
@@ -645,7 +645,7 @@ Content-Type: application/json
 ### Chapter Schema
 ```json
 {
-  "moduleId": "string",
+  "moduleId": "string (UUID)",
   "title": "string",
   "created_at": "string (ISO timestamp)",
   "updated_at": "string (ISO timestamp)"
@@ -668,7 +668,7 @@ Content-Type: application/json
   "is_published": true,
   "created_at": "string (ISO timestamp)",
   "updated_at": "string (ISO timestamp)",
-  "module_ids": ["string (ObjectId)"]
+  "moduleId": ["string (UUID)"]
 }
 ```
 
@@ -679,7 +679,7 @@ Content-Type: application/json
   "title": "string",
   "order": 1,
   "summary_url": "string (URL)",
-  "course_id": "string (ObjectId)",
+  "courseId": "string (UUID)",
   "learning_objectives": "string",
   "time_duration": 60,
   "is_preview": true,
@@ -695,7 +695,7 @@ Content-Type: application/json
   "chapterId": "string (UUID)",
   "title": "string",
   "order": 1,
-  "module_id": "string (ObjectId)",
+  "moduleId": "string (UUID)",
   "homework": "string",
   "description": "string",
   "is_completed": false,
@@ -714,7 +714,7 @@ Content-Type: application/json
   "title": "string",
   "url": "string (URL)",
   "content": "string",
-  "chapter_id": "string (ObjectId)",
+  "chapterId": "string (UUID)",
   "file_size_mb": 12.5,
   "format": "string",
   "access_level": "string",
