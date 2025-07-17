@@ -15,6 +15,16 @@ def handle_get_modules(collection, courseId=None, moduleId=None):
                 { "_id": 0 }
             )
 
+            if not module:
+                return func.HttpResponse(
+                    json.dumps({
+                        "success": False,
+                        "error": f"Module with ID '{moduleId}' not found"
+                    }),
+                    status_code=404,
+                    mimetype="application/json"
+                )
+
             return func.HttpResponse(
                 json.dumps({
                     "success": True, 

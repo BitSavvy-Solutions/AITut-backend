@@ -17,6 +17,17 @@ def handle_get_chapters(collection, moduleId=None, chapterId=None):
             query = {}
 
         chapters = list(collection.find(query, {"_id": 0}))
+
+        if chapterId and not chapters:
+            return func.HttpResponse(
+                json.dumps({
+                    "success": False,
+                    "error": f"Chapter with ID '{chapterId}' not found"
+                }),
+                status_code=404,
+                mimetype="application/json"
+            )
+
         return func.HttpResponse(
             json.dumps({
                 "success": True,

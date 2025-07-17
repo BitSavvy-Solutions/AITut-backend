@@ -53,6 +53,16 @@ def handle_get_courses(collection, course_id=None):
                 { "_id": 0 }
             )
 
+            if not course:
+                return func.HttpResponse(
+                    json.dumps({
+                        "success": False,
+                        "error": f"Course with ID '{course_id}' not found"
+                    }),
+                    status_code=404,
+                    mimetype="application/json"
+                )
+        
             return func.HttpResponse(
                 json.dumps({
                     "success": True,
@@ -61,6 +71,7 @@ def handle_get_courses(collection, course_id=None):
                 status_code=200,
                 mimetype="application/json"
             )
+        
         else:
             logging.info("Fetching all courses")
             courses = list(collection.find({}, { "_id": 0 }))
