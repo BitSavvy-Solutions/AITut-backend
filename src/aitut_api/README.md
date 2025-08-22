@@ -57,7 +57,7 @@ This project’s APIs use `local.settings.json` for environment variables when r
 3. Ensure all keys from the template above are configured there so APIs run properly in production.
 
 ## 🚀 Deployment Config Setup
-When deploying APIs to Azure, a separate config.json is required. This file contains the resource and subscription details needed for deployment.
+When deploying APIs to Azure, a separate `config.json` is required. This file contains the resource and subscription details needed for deployment.
 
 ### Deployment Setup
 
@@ -69,6 +69,7 @@ create a new file named `config.json`.
 
 2. Copy and paste the following template into it:
 
+```jsonc
 {
   "functionAppName": "<your-function-app-name>",
   "resourceGroupName": "<your-resource-group>",
@@ -79,6 +80,7 @@ create a new file named `config.json`.
   "planName": "WestUS3LinuxDynamicPlan",
   "planSku": "Y1"
 }
+```
 
 3. Replace placeholders with actual Azure setup values.
 
