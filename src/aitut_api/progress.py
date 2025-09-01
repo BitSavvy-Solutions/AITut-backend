@@ -33,27 +33,10 @@ def handle_get_progress(collection, req):
         if module_id:
             query["moduleId"] = module_id
             
+
+        
         # Execute query
-        if progress_id and not query:
-            # If no valid parameters, return all progress (with pagination)
-            limit = int(req.params.get("limit", 50))
-            skip = int(req.params.get("skip", 0))
-            progress_items = list(collection.find({}, {"_id": 0}).skip(skip).limit(limit))
-            total_count = collection.count_documents({})
-            
-            return func.HttpResponse(
-                json.dumps({
-                    "success": True,
-                    "data": progress_items,
-                    "count": len(progress_items),
-                    "total": total_count,
-                    "skip": skip,
-                    "limit": limit
-                }),
-                status_code=200,
-                mimetype="application/json"
-            )
-        else:
+        if progress_id and query:
             # Return filtered results
             progress_items = list(collection.find(query, {"_id": 0}))
             
@@ -78,7 +61,18 @@ def handle_get_progress(collection, req):
                 status_code=200,
                 mimetype="application/json"
             )
-            
+        else:
+            logging.error(f"Invalid Query Parameter")
+            return func.HttpResponse(
+                json.dumps({
+                    "success": False,
+                    "error": "Invalid Query Parameter",
+                    "message": "Invalid Query Parameter"
+                }),
+                status_code=400,
+                mimetype="application/json"
+            )
+         
     except Exception as e:
         logging.error(f"GET operation failed: {str(e)}")
         return func.HttpResponse(
