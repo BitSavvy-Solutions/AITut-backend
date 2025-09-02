@@ -9,37 +9,30 @@ app = func.FunctionApp()
 
 def handle_get_modules(collection, courseId=None, moduleId=None):
     try:
+        # Support getting a single module by ID from either a route or query param
         if moduleId:
-            module = collection.find_one(
-                { "moduleId": moduleId }, 
-                { "_id": 0 }
-            )
+            query = {"moduleId": moduleId}
+        elif courseId:
+            query = {"courseId": courseId}
+        else:
+            query = {}
 
-            if not module:
-                return func.HttpResponse(
-                    json.dumps({
-                        "success": False,
-                        "error": f"Module with ID '{moduleId}' not found"
-                    }),
-                    status_code=404,
-                    mimetype="application/json"
-                )
+        modules = list(collection.find(query, {"_id": 0}))
 
+        if moduleId and not modules:
             return func.HttpResponse(
                 json.dumps({
-                    "success": True, 
-                    "data": module
+                    "success": False,
+                    "error": f"Module with ID '{moduleId}' not found"
                 }),
-                status_code=200,
+                status_code=404,
                 mimetype="application/json"
             )
-        
-        query = {"courseId": courseId} if courseId else {}
-        modules = list(collection.find(query, {"_id": 0}))
+
         return func.HttpResponse(
             json.dumps({
                 "success": True, 
-                "data": modules
+                "data": modules[0] if moduleId and modules else modules
             }),
             status_code=200,
             mimetype="application/json"
@@ -57,19 +50,23 @@ def handle_get_modules(collection, courseId=None, moduleId=None):
 
 def handle_put_module(collection, req):
     try:
-        data = req.get_json()
-        module_id = data.get("moduleId")
-
+        # --- FIX: Get the module ID from the route parameter. ---
+        module_id = req.route_params.get("id")
         if not module_id:
             return func.HttpResponse(
                 json.dumps({
                     "success": False, 
-                    "error": "Missing moduleId"
+                    "error": "Missing moduleId in the request URL (e.g., /api/modules/{id})."
                 }),
                 status_code=400
             )
 
+        data = req.get_json()
         data["updated_at"] = datetime.now(timezone.utc).isoformat()
+        
+        # Don't allow the ID to be updated from the body
+        if 'moduleId' in data:
+            del data['moduleId']
 
         result = collection.update_one(
             { "moduleId": module_id },
@@ -104,13 +101,13 @@ def handle_put_module(collection, req):
 
 def handle_delete_module(collection, req):
     try:
-        module_id = req.params.get("moduleId")
-
+        # --- FIX: Get the module ID from the route parameter. ---
+        module_id = req.route_params.get("id")
         if not module_id:
             return func.HttpResponse(
                 json.dumps({
                     "success": False, 
-                    "error": "Missing moduleId"
+                    "error": "Missing moduleId in the request URL (e.g., /api/modules/{id})."
                 }),
                 status_code=400
             )
@@ -191,11 +188,15 @@ def modules_api(req: func.HttpRequest) -> func.HttpResponse:
         )
 
     method = req.method.upper()
-    courseId = req.params.get("courseId")
-    moduleId = req.params.get("moduleId")
+
+    # Check for IDs from either route or query params
+    moduleId_from_route = req.route_params.get("id")
+    moduleId_from_query = req.params.get("moduleId")
+    courseId_from_query = req.params.get("courseId")
+
 
     if method == "GET":
-        return handle_get_modules(collection, courseId, moduleId)
+        return handle_get_modules(collection, courseId_from_query, moduleId_from_route or moduleId_from_query)
 
     elif method == "POST":
         return handle_post_module(collection, req)
