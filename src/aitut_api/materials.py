@@ -10,6 +10,7 @@ app = func.FunctionApp()
 def handle_get_materials(collection, chapterId=None, materialId=None):
     try:
         query = {}
+        # Support getting a single material by ID from either a route or query param
         if materialId:
             query = {"materialId": materialId}
         elif chapterId:
@@ -30,7 +31,7 @@ def handle_get_materials(collection, chapterId=None, materialId=None):
         return func.HttpResponse(
             json.dumps({
                 "success": True,
-                "data": materials[0] if materialId else materials,
+                "data": materials[0] if materialId and materials else materials,
                 "count": None if materialId else len(materials)
             }),
             status_code=200,
@@ -86,18 +87,24 @@ def handle_post_material(collection, req):
 
 def handle_put_material(collection, req):
     try:
-        data = req.get_json()
-        material_id = data.get("materialId")
+        # --- FIX: Get the material ID from the route parameter. ---
+        material_id = req.route_params.get("id")
         if not material_id:
             return func.HttpResponse(
                 json.dumps({
                     "success": False, 
-                    "error": "Missing materialId"
+                    "error": "Missing materialId in the request URL (e.g., /api/materials/{id})."
                 }),
                 status_code=400
             )
 
+        data = req.get_json()
         data["updated_at"] = datetime.now(timezone.utc).isoformat()
+        
+        # Don't allow the ID to be updated from the body
+        if 'materialId' in data:
+            del data['materialId']
+            
         result = collection.update_one({"materialId": material_id}, {"$set": data})
 
         if result.matched_count == 0:
@@ -128,12 +135,13 @@ def handle_put_material(collection, req):
 
 def handle_delete_material(collection, req):
     try:
-        material_id = req.params.get("materialId")
+        # --- FIX: Get the material ID from the route parameter. ---
+        material_id = req.route_params.get("id")
         if not material_id:
             return func.HttpResponse(
                 json.dumps({
                     "success": False, 
-                    "error": "Missing materialId"
+                    "error": "Missing materialId in the request URL (e.g., /api/materials/{id})."
                 }),
                 status_code=400
             )
@@ -177,11 +185,14 @@ def materials_api(req: func.HttpRequest) -> func.HttpResponse:
         )
 
     method = req.method.upper()
-    chapterId = req.params.get("chapterId")
-    materialId = req.params.get("materialId")
+    
+    # Check for IDs from either route or query params
+    materialId_from_route = req.route_params.get("id")
+    materialId_from_query = req.params.get("materialId")
+    chapterId_from_query = req.params.get("chapterId")
 
     if method == "GET":
-        return handle_get_materials(collection, chapterId, materialId)
+        return handle_get_materials(collection, chapterId_from_query, materialId_from_route or materialId_from_query)
     elif method == "POST":
         return handle_post_material(collection, req)
     elif method == "PUT":
@@ -194,5 +205,6 @@ def materials_api(req: func.HttpRequest) -> func.HttpResponse:
             "success": False, 
             "error": "Method not allowed"
         }),
-        status_code=405
+        status_code=405,
+        mimetype="application/json"
     )
