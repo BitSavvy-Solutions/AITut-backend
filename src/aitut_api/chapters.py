@@ -9,6 +9,7 @@ app = func.FunctionApp()
 
 def handle_get_chapters(collection, moduleId=None, chapterId=None):
     try:
+        # Support getting a single chapter by ID from either a route or query param
         if chapterId:
             query = {"chapterId": chapterId}
         elif moduleId:
@@ -49,18 +50,24 @@ def handle_get_chapters(collection, moduleId=None, chapterId=None):
     
 def handle_put_chapter(collection, req):
     try:
-        data = req.get_json()
-        chapter_id = data.get("chapterId")
+        # --- FIX: Get the chapter ID from the route parameter. ---
+        chapter_id = req.route_params.get("id")
         if not chapter_id:
             return func.HttpResponse(
                 json.dumps({
                     "success": False, 
-                    "error": "Missing chapterId"
+                    "error": "Missing chapterId in the request URL (e.g., /api/chapters/{id})."
                 }),
                 status_code=400
             )
 
+        data = req.get_json()
         data["updated_at"] = datetime.now(timezone.utc).isoformat()
+        
+        # Don't allow the ID to be updated from the body
+        if 'chapterId' in data:
+            del data['chapterId']
+            
         result = collection.update_one(
             {"chapterId": chapter_id},
             {"$set": data}
@@ -94,12 +101,13 @@ def handle_put_chapter(collection, req):
 
 def handle_delete_chapter(collection, req):
     try:
-        chapter_id = req.params.get("chapterId")
+        # --- FIX: Get the chapter ID from the route parameter. ---
+        chapter_id = req.route_params.get("id")
         if not chapter_id:
             return func.HttpResponse(
                 json.dumps({
                     "success": False, 
-                    "error": "Missing chapterId"
+                    "error": "Missing chapterId in the request URL (e.g., /api/chapters/{id})."
                 }),
                 status_code=400
             )
@@ -179,11 +187,14 @@ def chapters_api(req: func.HttpRequest) -> func.HttpResponse:
         )
 
     method = req.method.upper()
-    moduleId = req.params.get("moduleId")
-    chapterId = req.params.get("chapterId")
+
+    # Check for IDs from either route or query params
+    moduleId_from_query = req.params.get("moduleId")
+    chapterId_from_query = req.params.get("chapterId")
+    chapterId_from_route = req.route_params.get("id")
 
     if method == "GET":
-        return handle_get_chapters(collection, moduleId, chapterId)
+        return handle_get_chapters(collection, moduleId_from_query, chapterId_from_route or chapterId_from_query)
 
     elif method == "POST":
         return handle_post_chapter(collection, req)
