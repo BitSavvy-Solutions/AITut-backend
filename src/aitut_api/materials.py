@@ -67,13 +67,18 @@ def handle_post_material(collection, req):
         data["upload_date"] = datetime.now(timezone.utc).isoformat()
         collection.insert_one(data)
 
+        # Remove the internal MongoDB _id before sending it back
+        if "_id" in data:
+            data.pop("_id")
+
         return func.HttpResponse(
             json.dumps({
                 "success": True,
                 "message": "Material created",
-                "materialId": data["materialId"]
+                "data": data
             }),
-            status_code=201
+            status_code=201,
+            mimetype="application/json"
         )
     except Exception as e:
         logging.error(str(e))
@@ -104,22 +109,25 @@ def handle_put_material(collection, req):
         # Don't allow the ID to be updated from the body
         if 'materialId' in data:
             del data['materialId']
-            
-        result = collection.update_one({"materialId": material_id}, {"$set": data})
+            update_result = collection.update_one({"materialId": material_id}, {"$set": data})
 
-        if result.matched_count == 0:
+        if update_result.matched_count == 0:
             return func.HttpResponse(
                 json.dumps({
                     "success": False, 
                     "error": "Material not found"
                 }),
-                status_code=404
+                status_code=404,
+                mimetype="application/json"
             )
 
+        # Fetch the updated document to return it
+        updated_material = collection.find_one({"materialId": material_id}, {"_id": 0})
         return func.HttpResponse(
             json.dumps({
                 "success": True, 
-                "message": "Material updated"
+                "message": "Material updated",
+                "data": updated_material
             }),
             status_code=200
         )

@@ -68,24 +68,28 @@ def handle_put_chapter(collection, req):
         if 'chapterId' in data:
             del data['chapterId']
             
-        result = collection.update_one(
+        update_result  = collection.update_one(
             {"chapterId": chapter_id},
             {"$set": data}
         )
 
-        if result.matched_count == 0:
+        if update_result.matched_count == 0:
             return func.HttpResponse(
                 json.dumps({
                     "success": False, 
                     "error": "Chapter not found"
                 }),
-                status_code=404
+                status_code=404,
+                mimetype="application/json"
             )
 
+        # Fetch the updated document to return it
+        updated_chapter = collection.find_one({"chapterId": chapter_id}, {"_id": 0})
         return func.HttpResponse(
             json.dumps({
                 "success": True, 
-                "message": "Chapter updated"
+                "message": "Chapter updated",
+                "data": updated_chapter               
             }),
             status_code=200
         )
@@ -155,14 +159,18 @@ def handle_post_chapter(collection, req):
 
         data["created_at"] = data["updated_at"] = datetime.now(timezone.utc).isoformat()
         collection.insert_one(data)
-        
+        # Remove the internal MongoDB _id before sending it back
+        if "_id" in data:
+            data.pop("_id")
+
         return func.HttpResponse(
             json.dumps({
                 "success": True, 
                 "message": "Chapter created",
-                "chapterId": data["chapterId"]
+                "data": data
             }),
-            status_code=201
+            status_code=201,
+            mimetype="application/json"
         )
     except Exception as e:
         logging.error(str(e))

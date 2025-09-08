@@ -109,23 +109,31 @@ def handle_put_course(collection, course_id, req):
             )
 
         data["updated_at"] = datetime.now(timezone.utc).isoformat()
-        result = collection.update_one(
+          # Don't allow the ID to be updated from the body
+        if 'courseId' in data:
+            del data['courseId']
+
+        update_result = collection.update_one(
             {"courseId": course_id},
             {"$set": data}
         )
-        if result.matched_count == 0:
+        if update_result.matched_count == 0:
             return func.HttpResponse(
                 json.dumps({
                     "success": False, 
                     "error": "Course not found"
                 }),
-                status_code=404
+                status_code=404,
+                mimetype="application/json"
             )
 
+        # Fetch the updated document to return it
+        updated_course = collection.find_one({"courseId": course_id}, {"_id": 0})
         return func.HttpResponse(
             json.dumps({
                 "success": True, 
-                "message": "Course updated"
+                "message": "Course updated",
+                "data": updated_course
             }),
             status_code=200
         )
@@ -191,14 +199,18 @@ def handle_post_course(collection, req):
         data["created_at"] = data["updated_at"] = datetime.now(timezone.utc).isoformat()
         
         collection.insert_one(data)
+        # Remove the internal MongoDB _id before sending it back
+        if "_id" in data:
+            data.pop("_id")
 
         return func.HttpResponse(
             json.dumps({
                 "success": True, 
                 "message": "Course created",
-                "courseId": data["courseId"]
+                "data": data
             }),
-            status_code=201
+            status_code=201,
+            mimetype="application/json"
         )
     except Exception as e:
         logging.error(str(e))
