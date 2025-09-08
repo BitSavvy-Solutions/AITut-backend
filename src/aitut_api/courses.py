@@ -177,7 +177,7 @@ def handle_delete_course(collection, course_id):
 def handle_post_course(collection, req):
     try:
         data = req.get_json()
-        required_fields = ["title", "description", "slug"]
+        required_fields = ["title", "description"]
         if not all(field in data for field in required_fields):
             return func.HttpResponse(
                 json.dumps({
