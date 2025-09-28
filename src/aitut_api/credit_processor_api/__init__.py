@@ -13,5 +13,5 @@ credit_processor_module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(credit_processor_module)
 
 # Create the main function that Azure Functions expects
-def main(req: func.QueueMessage) -> None:
-    return credit_processor_module.credit_processor(req)
+def main(msg: func.QueueMessage) -> None:
+    return credit_processor_module.main(msg)

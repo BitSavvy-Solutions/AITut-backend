@@ -1,0 +1,13 @@
+{
+  "scriptFile": "../credit_processor.py",
+  "entryPoint": "main",
+  "bindings": [
+    {
+      "name": "msg",
+      "type": "queueTrigger",
+      "direction": "in",
+      "queueName": "credit-deductions",
+      "connection": "AZURE_STORAGE_CONNECTION_STRING"
+    }
+  ]
+}
