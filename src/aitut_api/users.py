@@ -23,54 +23,55 @@ This Azure function API provides comprehensive user management functionality
 with MongoDB integration. It supports OAuth authentication (Microsoft and Google)
 and handles full CRUD operations for user accounts.
 """
-def handle_get_users(collection, user_id=None):
+def handle_get_users(collection, user_id=None, email=None): # MODIFIED: Add email parameter
     """Handle GET requests"""
     try:
+        # Build the query based on provided parameters
+        query = {}
         if user_id:
-            user = collection.find_one({"userId": user_id})
-            if not user:
-                return func.HttpResponse(
-                    json.dumps({
-                        "success": False,
-                        "error": "User not found",
-                        "message": f"User with ID {user_id} not found"
-                    }),
-                    status_code=404,
-                    mimetype="application/json"
-                )
-            
-            # Get single user
-            user.pop('_id', None)
-            user['joinDate'] = user['joinDate'].isoformat() if 'joinDate' in user else None
-            user['profile']['lastActive'] = user['profile']['lastActive'].isoformat() if 'profile' in user and 'lastActive' in user['profile'] else None
-
-            return func.HttpResponse(
-                json.dumps({
-                    "success": True,
-                    "data": user
-                }),
-                status_code=200,
-                mimetype="application/json"
-            )
+            query = {"userId": user_id}
+        elif email:
+            query = {"email": email}
         else:
-            users = list(collection.find({}))
-
-            # Get multiple users
-            for user in users:
-                user.pop('_id', None)
-                user['joinDate'] = user['joinDate'].isoformat() if 'joinDate' in user else None
-                if 'profile' in user and 'lastActive' in user['profile']:
-                    user['profile']['lastActive'] = user['profile']['lastActive'].isoformat()
-
             return func.HttpResponse(
                 json.dumps({
-                    "success": True,
-                    "data": users,
-                    "count": len(users)
-                }),
-                status_code=200,
+                    "success": False,
+                    "error": "Neither user_id nor email provided",
+                    "message": "Either user id or email must be provided"
+                }), 
+                status_code=500, 
                 mimetype="application/json"
             )
+        
+        user = collection.find_one(query)
+        if not user:
+            error_key = "ID" if user_id else "email"
+            error_val = user_id if user_id else email
+            return func.HttpResponse(
+                json.dumps({
+                    "success": False,
+                    "error": "User not found",
+                    "message": f"User with {error_key} {error_val} not found"
+                }),
+                status_code=404,
+                mimetype="application/json"
+            )
+        
+        # Pop internal ID and robustly format dates
+        user.pop('_id', None)
+        if 'joinDate' in user and isinstance(user['joinDate'], datetime):
+            user['joinDate'] = user['joinDate'].isoformat()
+        if 'profile' in user and 'lastActive' in user['profile'] and isinstance(user['profile']['lastActive'], datetime):
+            user['profile']['lastActive'] = user['profile']['lastActive'].isoformat()
+
+        return func.HttpResponse(
+            json.dumps({
+                "success": True,
+                "data": user
+            }),
+            status_code=200,
+            mimetype="application/json"
+        )
         
     except Exception as e:
         logging.error(f"GET operation failed: {str(e)}")
@@ -227,8 +228,10 @@ def handle_put_user(collection, user_id, req_body):
             # Get updated user
             updated_user = collection.find_one({"userId": user_id})
             updated_user.pop('_id', None)
-            updated_user['joinDate'] = updated_user['joinDate'].isoformat() if 'joinDate' in updated_user else None
-            updated_user['profile']['lastActive'] = updated_user['profile']['lastActive'].isoformat()
+            if 'joinDate' in updated_user and isinstance(updated_user['joinDate'], datetime):
+                updated_user['joinDate'] = updated_user['joinDate'].isoformat()
+            if 'profile' in updated_user and 'lastActive' in updated_user['profile'] and isinstance(updated_user['profile']['lastActive'], datetime):
+                updated_user['profile']['lastActive'] = updated_user['profile']['lastActive'].isoformat()
             
             return func.HttpResponse(
                 json.dumps({
@@ -450,21 +453,13 @@ def users_api(req: func.HttpRequest) -> func.HttpResponse:
             mimetype="application/json"
         )
 
-    """
-    METHOD ROUTING
-    ----
-
-    - Get the HTTP method: method = req.method.upper()
-    - Get the user ID from route params: user_id = req.route_params.get('id')
-    - Conditionals to route to appropriate helper func
-    - Return the result
-    """
     method = req.method.upper()
     user_id = req.route_params.get('id')
+    email_from_query = req.params.get('email') # MODIFIED: Get email param
 
     # Route to appropriate handler based on HTTP method
     if method == "GET":
-        return handle_get_users(collection, user_id)
+        return handle_get_users(collection, user_id, email_from_query) # MODIFIED: Pass email param
     elif method == "POST":
         # Get request body for POST
         try:
