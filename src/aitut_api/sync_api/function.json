@@ -1,0 +1,19 @@
+{
+  "scriptFile": "../sync.py",
+  "entryPoint": "sync_api",
+  "bindings": [
+    {
+      "authLevel": "function",
+      "type": "httpTrigger",
+      "direction": "in",
+      "name": "req",
+      "methods": ["post"],
+      "route": "v2/sync/{courseId}"
+    },
+    {
+      "type": "http",
+      "direction": "out",
+      "name": "$return"
+    }
+  ]
+}

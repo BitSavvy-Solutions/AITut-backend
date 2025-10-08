@@ -1,0 +1,17 @@
+import os
+import importlib.util
+import azure.functions as func
+
+# Get the path to sync.py in the parent directory
+current_dir = os.path.dirname(os.path.abspath(__file__))
+parent_dir = os.path.dirname(current_dir)
+sync_file_path = os.path.join(parent_dir, "sync.py")
+
+# Import the module directly by file path
+spec = importlib.util.spec_from_file_location("sync_module", sync_file_path)
+sync_module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(sync_module)
+
+def main(req: func.HttpRequest) -> func.HttpResponse:
+    """Entry point for the sync function."""
+    return sync_module.sync_api(req)

@@ -1,0 +1,19 @@
+{
+  "scriptFile": "../content_v2.py",
+  "entryPoint": "content_v2_api",
+  "bindings": [
+    {
+      "authLevel": "anonymous",
+      "type": "httpTrigger",
+      "direction": "in",
+      "name": "req",
+      "methods": ["get"],
+      "route": "v2/content"
+    },
+    {
+      "type": "http",
+      "direction": "out",
+      "name": "$return"
+    }
+  ]
+}

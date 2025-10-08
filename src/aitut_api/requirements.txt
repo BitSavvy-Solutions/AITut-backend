@@ -6,3 +6,4 @@ azure-functions
 pymongo
 python-dotenv
 azure-storage-blob
+PyJWT

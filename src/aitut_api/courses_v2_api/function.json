@@ -1,0 +1,19 @@
+{
+  "scriptFile": "../courses_v2.py",
+  "entryPoint": "courses_v2_api",
+  "bindings": [
+    {
+      "authLevel": "anonymous",
+      "type": "httpTrigger",
+      "direction": "in",
+      "name": "req",
+      "methods": ["get"],
+      "route": "v2/courses/{courseId?}"
+    },
+    {
+      "type": "http",
+      "direction": "out",
+      "name": "$return"
+    }
+  ]
+}
