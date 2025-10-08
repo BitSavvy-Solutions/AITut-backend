@@ -3,7 +3,7 @@
   "entryPoint": "courses_v2_api",
   "bindings": [
     {
-      "authLevel": "anonymous",
+      "authLevel": "function",
       "type": "httpTrigger",
       "direction": "in",
       "name": "req",
