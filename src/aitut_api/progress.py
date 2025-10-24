@@ -5,48 +5,30 @@ from datetime import datetime, timezone
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 from db import get_collection
 
-app = func.FunctionApp()
-
 def handle_get_progress(collection, req):
     """Handle GET requests for progress data with flexible query parameters"""
     try:
         # Get query parameters
         progress_id = req.params.get("progressId")
         user_id = req.params.get("userId")
-        resource_type = req.params.get("resourceType")
-        resource_id = req.params.get("resourceId")
         course_id = req.params.get("courseId")
-        module_id = req.params.get("moduleId")
+        material_id = req.params.get("materialId")
+        latest_only = req.params.get("latestOnly", "false").lower() == "true"
         
         # Build query based on provided parameters
         query = {}
+        
+        # Priority 1: Get by progressId (specific entry)
         if progress_id:
             query["progressId"] = progress_id
-        if user_id:
-            query["userId"] = user_id
-        if resource_type:
-            query["resourceType"] = resource_type
-        if resource_id:
-            query["resourceId"] = resource_id
-        if course_id:
-            query["courseId"] = course_id
-        if module_id:
-            query["moduleId"] = module_id
+            progress_item = collection.find_one(query, {"_id": 0})
             
-
-        
-        # Execute query
-        if progress_id and query:
-            # Return filtered results
-            progress_items = list(collection.find(query, {"_id": 0}))
-            
-            # If specific progress ID was requested but not found
-            if progress_id and not progress_items:
+            if not progress_item:
                 return func.HttpResponse(
                     json.dumps({
                         "success": False,
-                        "error": "Progress record not found",
-                        "message": f"Progress with ID {progress_id} not found"
+                        "error": "Progress entry not found",
+                        "message": f"Progress entry with ID {progress_id} not found"
                     }),
                     status_code=404,
                     mimetype="application/json"
@@ -55,19 +37,104 @@ def handle_get_progress(collection, req):
             return func.HttpResponse(
                 json.dumps({
                     "success": True,
-                    "data": progress_items[0] if progress_id else progress_items,
-                    "count": None if progress_id else len(progress_items)
+                    "data": progress_item
                 }),
                 status_code=200,
                 mimetype="application/json"
             )
+        
+        # Priority 2: Get entries by userId + materialId (all entries for a material)
+        elif user_id and material_id:
+            query["userId"] = user_id
+            query["materialId"] = material_id
+            
+            # Sort by createdAt descending (newest first)
+            progress_items = list(collection.find(query, {"_id": 0}).sort("createdAt", -1))
+            
+            if not progress_items:
+                return func.HttpResponse(
+                    json.dumps({
+                        "success": True,
+                        "data": [],
+                        "count": 0,
+                        "message": f"No progress entries found for user {user_id} and material {material_id}"
+                    }),
+                    status_code=200,
+                    mimetype="application/json"
+                )
+            
+            # If latestOnly flag is set, return only the most recent entry
+            if latest_only:
+                return func.HttpResponse(
+                    json.dumps({
+                        "success": True,
+                        "data": progress_items[0],
+                        "message": "Latest progress entry"
+                    }),
+                    status_code=200,
+                    mimetype="application/json"
+                )
+            
+            # Calculate total time spent across all entries
+            total_time_spent = sum(item.get("timeSpentSeconds", 0) for item in progress_items)
+            
+            # Check if material is completed (any entry marked as complete)
+            is_material_completed = any(item.get("isCompleted", False) for item in progress_items)
+                
+            return func.HttpResponse(
+                json.dumps({
+                    "success": True,
+                    "data": progress_items,
+                    "count": len(progress_items),
+                    "totalTimeSpentSeconds": total_time_spent,
+                    "isMaterialCompleted": is_material_completed
+                }),
+                status_code=200,
+                mimetype="application/json"
+            )
+        
+        # Priority 3: Get all progress entries for userId + courseId
+        elif user_id and course_id:
+            query["userId"] = user_id
+            query["courseId"] = course_id
+            
+            # Sort by createdAt descending (newest first)
+            progress_items = list(collection.find(query, {"_id": 0}).sort("createdAt", -1))
+            
+            return func.HttpResponse(
+                json.dumps({
+                    "success": True,
+                    "data": progress_items,
+                    "count": len(progress_items)
+                }),
+                status_code=200,
+                mimetype="application/json"
+            )
+        
+        # Priority 4: Get all entries for a user (optional, might be useful)
+        elif user_id:
+            query["userId"] = user_id
+            
+            # Sort by createdAt descending (newest first)
+            progress_items = list(collection.find(query, {"_id": 0}).sort("createdAt", -1))
+            
+            return func.HttpResponse(
+                json.dumps({
+                    "success": True,
+                    "data": progress_items,
+                    "count": len(progress_items)
+                }),
+                status_code=200,
+                mimetype="application/json"
+            )
+        
+        # Invalid query parameters
         else:
-            logging.error(f"Invalid Query Parameter")
             return func.HttpResponse(
                 json.dumps({
                     "success": False,
-                    "error": "Invalid Query Parameter",
-                    "message": "Invalid Query Parameter"
+                    "error": "Invalid query parameters",
+                    "message": "Provide one of: progressId, (userId + materialId), (userId + courseId), or userId"
                 }),
                 status_code=400,
                 mimetype="application/json"
@@ -86,12 +153,13 @@ def handle_get_progress(collection, req):
         )
 
 def handle_post_progress(collection, req):
-    """Handle POST requests to create new progress records"""
+    """Handle POST requests to create new progress entries (journal-style)"""
     try:
         data = req.get_json()
         
         # Validate required fields
-        required_fields = ["userId", "resourceType", "resourceId", "courseId"]
+        required_fields = ["userId", "courseId", "materialId", "commitSha", "materialHash", 
+                          "timeSpentSeconds", "updateText"]
         missing_fields = [field for field in required_fields if field not in data]
         
         if missing_fields:
@@ -104,21 +172,51 @@ def handle_post_progress(collection, req):
                 status_code=400,
                 mimetype="application/json"
             )
+        
+        # Validate data types
+        if not isinstance(data.get("timeSpentSeconds"), (int, float)):
+            return func.HttpResponse(
+                json.dumps({
+                    "success": False,
+                    "error": "Invalid data type",
+                    "message": "timeSpentSeconds must be a number"
+                }),
+                status_code=400,
+                mimetype="application/json"
+            )
+        
+        if not isinstance(data.get("updateText"), str):
+            return func.HttpResponse(
+                json.dumps({
+                    "success": False,
+                    "error": "Invalid data type",
+                    "message": "updateText must be a string"
+                }),
+                status_code=400,
+                mimetype="application/json"
+            )
             
-        # Generate unique progress ID
+        # Generate unique progress ID for this entry
         data["progressId"] = str(uuid.uuid4())
         
-        # Set timestamps
-        current_time = datetime.now(timezone.utc).isoformat()
-        data["lastUpdated"] = current_time
+        # Set isCompleted flag (defaults to false if not provided)
+        data["isCompleted"] = data.get("isCompleted", False)
         
-        if "startedAt" not in data:
-            data["startedAt"] = current_time
-            
-        # If marked as completed and no completedAt timestamp, add it
-        if data.get("percentComplete") == 100 or data.get("status") == "completed":
-            if "completedAt" not in data:
-                data["completedAt"] = current_time
+        # Validate isCompleted is boolean
+        if not isinstance(data["isCompleted"], bool):
+            return func.HttpResponse(
+                json.dumps({
+                    "success": False,
+                    "error": "Invalid data type",
+                    "message": "isCompleted must be a boolean (true/false)"
+                }),
+                status_code=400,
+                mimetype="application/json"
+            )
+        
+        # Set timestamp for when this entry was created
+        current_time = datetime.now(timezone.utc).isoformat()
+        data["createdAt"] = current_time
         
         # Insert into database
         collection.insert_one(data)
@@ -130,7 +228,7 @@ def handle_post_progress(collection, req):
         return func.HttpResponse(
             json.dumps({
                 "success": True,
-                "message": "Progress record created",
+                "message": "Progress entry created",
                 "data": data
             }),
             status_code=201,
@@ -152,7 +250,7 @@ def handle_post_progress(collection, req):
         return func.HttpResponse(
             json.dumps({
                 "success": False,
-                "error": "Failed to create progress record",
+                "error": "Failed to create progress entry",
                 "message": str(e)
             }),
             status_code=500,
@@ -160,7 +258,7 @@ def handle_post_progress(collection, req):
         )
 
 def handle_put_progress(collection, progress_id, req):
-    """Handle PUT requests to update existing progress records"""
+    """Handle PUT requests to update existing progress entries"""
     try:
         if not progress_id:
             return func.HttpResponse(
@@ -181,35 +279,49 @@ def handle_put_progress(collection, progress_id, req):
             return func.HttpResponse(
                 json.dumps({
                     "success": False,
-                    "error": "Progress record not found",
-                    "message": f"Progress with ID {progress_id} not found"
+                    "error": "Progress entry not found",
+                    "message": f"Progress entry with ID {progress_id} not found"
                 }),
                 status_code=404,
                 mimetype="application/json"
             )
-            
-        # Update lastUpdated timestamp
-        data["lastUpdated"] = datetime.now(timezone.utc).isoformat()
         
-        # If newly completed, add completedAt timestamp
-        if (data.get("percentComplete") == 100 or data.get("status") == "completed") and "completedAt" not in data:
-            # Only add completedAt if not previously completed
-            if existing.get("percentComplete") != 100 and existing.get("status") != "completed":
-                data["completedAt"] = data["lastUpdated"]
-                
+        # Build update document with only allowed fields
+        # Users can update: timeSpentSeconds, updateText, isCompleted
+        allowed_fields = ["timeSpentSeconds", "updateText", "isCompleted"]
+        update_data = {}
+        
+        for field in allowed_fields:
+            if field in data:
+                update_data[field] = data[field]
+        
+        if not update_data:
+            return func.HttpResponse(
+                json.dumps({
+                    "success": False,
+                    "error": "No valid fields to update",
+                    "message": f"Provide at least one of: {', '.join(allowed_fields)}"
+                }),
+                status_code=400,
+                mimetype="application/json"
+            )
+        
+        # Add updatedAt timestamp
+        update_data["updatedAt"] = datetime.now(timezone.utc).isoformat()
+        
         # Update the record
         result = collection.update_one(
             {"progressId": progress_id},
-            {"$set": data}
+            {"$set": update_data}
         )
         
-        if result.modified_count > 0:
+        if result.modified_count > 0 or result.matched_count > 0:
             # Get updated record
             updated = collection.find_one({"progressId": progress_id}, {"_id": 0})
             return func.HttpResponse(
                 json.dumps({
                     "success": True,
-                    "message": "Progress record updated",
+                    "message": "Progress entry updated",
                     "data": updated
                 }),
                 status_code=200,
@@ -218,10 +330,11 @@ def handle_put_progress(collection, progress_id, req):
         else:
             return func.HttpResponse(
                 json.dumps({
-                    "success": True,
-                    "message": "No changes made - data was already up to date"
+                    "success": False,
+                    "error": "Update failed",
+                    "message": "Progress entry could not be updated"
                 }),
-                status_code=200,
+                status_code=500,
                 mimetype="application/json"
             )
             
@@ -240,7 +353,7 @@ def handle_put_progress(collection, progress_id, req):
         return func.HttpResponse(
             json.dumps({
                 "success": False,
-                "error": "Failed to update progress record",
+                "error": "Failed to update progress entry",
                 "message": str(e)
             }),
             status_code=500,
@@ -248,7 +361,7 @@ def handle_put_progress(collection, progress_id, req):
         )
 
 def handle_delete_progress(collection, progress_id):
-    """Handle DELETE requests to remove progress records"""
+    """Handle DELETE requests to remove progress entries"""
     try:
         if not progress_id:
             return func.HttpResponse(
@@ -267,8 +380,8 @@ def handle_delete_progress(collection, progress_id):
             return func.HttpResponse(
                 json.dumps({
                     "success": False,
-                    "error": "Progress record not found",
-                    "message": f"Progress with ID {progress_id} not found"
+                    "error": "Progress entry not found",
+                    "message": f"Progress entry with ID {progress_id} not found"
                 }),
                 status_code=404,
                 mimetype="application/json"
@@ -281,7 +394,7 @@ def handle_delete_progress(collection, progress_id):
             return func.HttpResponse(
                 json.dumps({
                     "success": True,
-                    "message": f"Progress record {progress_id} deleted successfully"
+                    "message": f"Progress entry {progress_id} deleted successfully"
                 }),
                 status_code=200,
                 mimetype="application/json"
@@ -291,7 +404,7 @@ def handle_delete_progress(collection, progress_id):
                 json.dumps({
                     "success": False,
                     "error": "Delete operation failed",
-                    "message": "Progress record could not be deleted"
+                    "message": "Progress entry could not be deleted"
                 }),
                 status_code=500,
                 mimetype="application/json"
@@ -302,7 +415,7 @@ def handle_delete_progress(collection, progress_id):
         return func.HttpResponse(
             json.dumps({
                 "success": False,
-                "error": "Failed to delete progress record",
+                "error": "Failed to delete progress entry",
                 "message": str(e)
             }),
             status_code=500,
@@ -334,6 +447,16 @@ def progress_api(req: func.HttpRequest) -> func.HttpResponse:
         return handle_get_progress(collection, req)
         
     elif method == "POST":
+        if progress_id:
+            return func.HttpResponse(
+                json.dumps({
+                    "success": False,
+                    "error": "Invalid request",
+                    "message": "POST should not include progress ID in route"
+                }),
+                status_code=400,
+                mimetype="application/json"
+            )
         try:
             req_body = req.get_json()
         except ValueError:
