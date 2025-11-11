@@ -1,6 +1,6 @@
 import logging
 import azure.functions as func
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import os
 from pymongo import MongoClient
 from typing import List, Dict, Any
@@ -10,7 +10,7 @@ def main(myTimer: func.TimerRequest) -> None:
     Timer trigger function that generates daily progress reports for circles.
     Runs daily at configured time (default: 8:00 AM UTC)
     """
-    start_time = datetime()
+    start_time = datetime.now(timezone.utc)
     logging.info(f'Daily Report Generation Started: {start_time.isoformat()}')
 
     client = None
@@ -46,7 +46,7 @@ def main(myTimer: func.TimerRequest) -> None:
             return
 
         # Define time range (last 24 hours)
-        end_time = datetime()
+        end_time = datetime.now(timezone.utc)
         start_time_24h = end_time - timedelta(hours=24)
         report_date = end_time.strftime('%Y-%m-%d')
 
@@ -60,7 +60,7 @@ def main(myTimer: func.TimerRequest) -> None:
         success_count = 0
         error_count = 0
 
-        for circle in unique_circle_ids:
+        for circle_id in unique_circle_ids:
             try:
                 # Get circle info from first membership document
                 circle_doc = circles_collection.find_one({'circleId': circle_id})
@@ -68,7 +68,6 @@ def main(myTimer: func.TimerRequest) -> None:
                 logging.info(f'INFO - Processing circle: {circle_name} ({circle_id})')
 
                 # Query memberships for this circle
-                circle_id = str(circle.get('_id'))
                 memberships = list(circles_collection.find({
                     'circleId': circle_id,
                     'userRole': 'student'
@@ -123,10 +122,10 @@ def main(myTimer: func.TimerRequest) -> None:
         # 6. SUMMARY
         # ========================================
         
-        duration = (datetime() - start_time).total_seconds()
+        duration = (datetime.now(timezone.utc) - start_time).total_seconds()
         logging.info('========================================')
         logging.info('Daily Report Generation Complete')
-        logging.info(f'Total circles processed: {len(circles)}')
+        logging.info(f'Total circles processed: {len(unique_circle_ids)}')
         logging.info(f'Reports generated: {success_count}')
         logging.info(f'Errors: {error_count}')
         logging.info(f'Duration: {duration:.2f} seconds')
@@ -168,7 +167,6 @@ def generate_report(
     Returns:
         Complete report document ready to be saved
     """
-    circle_name = circle.get('circleName', 'Unknown Circle')
     
     # Get unique active students
     active_student_ids = set(p.get('userId') for p in progress_data)
@@ -241,8 +239,6 @@ def generate_report(
     ]
 
     # Get total students in circle (for completion rate calculation)
-    members = circle.get('members', [])
-    total_students = sum(1 for m in members if m.get('userRole') == 'student')
     completion_rate = round(len(active_student_ids) / total_students, 2) if total_students > 0 else 0
 
     # Build final report document
@@ -255,7 +251,7 @@ def generate_report(
             'startTime': start_time.isoformat(),
             'endTime': end_time.isoformat()
         },
-        'generatedAt': datetime().isoformat(),
+        'generatedAt': datetime.now(timezone.utc).isoformat(),
         'summary': {
             'totalStudents': total_students,
             'activeStudents': len(active_student_ids),
