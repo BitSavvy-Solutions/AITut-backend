@@ -1,18 +1,113 @@
 import logging
 import azure.functions as func
 from datetime import datetime, timedelta, timezone
-import os
+import os, json
 from pymongo import MongoClient
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 
-def main(myTimer: func.TimerRequest) -> None:
+def main(req: func.HttpRequest) -> func.HttpResponse:
     """
-    Timer trigger function that generates daily progress reports for circles.
-    Runs daily at configured time (default: 8:00 AM UTC)
+    HTTP trigger function for manual/scheduled report generation.
+    Accepts optional parameters for flexible testing.
+    
+    Request Body (JSON):
+    {
+        "dataset_day": "2025-11-11",  // Optional: specific date (YYYY-MM-DD)
+        "circle_id": "circle123"      // Optional: specific circle ID
+    }
     """
     start_time = datetime.now(timezone.utc)
-    logging.info(f'Daily Report Generation Started: {start_time.isoformat()}')
+    logging.info(f'Report Generation Started (HTTP Trigger): {start_time.isoformat()}')
 
+    try:
+        # Parse request parameters
+        req_body = {}
+        try:
+            req_body = req.get_json()
+        except ValueError:
+            pass  # No body or invalid JSON, use defaults
+        
+        dataset_day_str = req_body.get('dataset_day')
+        circle_id_filter = req_body.get('circle_id')
+        
+        # Parse dataset_day or default to yesterday
+        if dataset_day_str:
+            try:
+                end_time = datetime.fromisoformat(dataset_day_str).replace(tzinfo=timezone.utc)
+                # Set to end of that day
+                end_time = end_time.replace(hour=23, minute=59, second=59)
+            except ValueError:
+                return func.HttpResponse(
+                    json.dumps({"success": False, "error": "Invalid dataset_day format. Use YYYY-MM-DD"}),
+                    status_code=400,
+                    mimetype="application/json"
+                )
+        else:
+            end_time = datetime.now(timezone.utc)
+        
+        start_time_24h = end_time - timedelta(hours=24)
+        report_date = end_time.strftime('%Y-%m-%d')
+        
+        logging.info(f'Parameters: dataset_day={report_date}, circle_id={circle_id_filter or "all"}')
+        
+        # Run ETL pipeline
+        result = run_etl_pipeline(
+            start_time_24h=start_time_24h,
+            end_time=end_time,
+            report_date=report_date,
+            circle_id_filter=circle_id_filter
+        )
+        
+        # Return success response
+        duration = (datetime.now(timezone.utc) - start_time).total_seconds()
+        response_data = {
+            "success": True,
+            "message": "Report generation completed",
+            "dataset_day": report_date,
+            "circle_id_filter": circle_id_filter,
+            "reports_generated": result['success_count'],
+            "errors": result['error_count'],
+            "duration_seconds": round(duration, 2)
+        }
+        
+        logging.info(f'HTTP Response: {json.dumps(response_data)}')
+        
+        return func.HttpResponse(
+            json.dumps(response_data, default=str),
+            status_code=200,
+            mimetype="application/json"
+        )
+        
+    except Exception as error:
+        logging.error(f'Fatal error in report generation: {str(error)}', exc_info=True)
+        return func.HttpResponse(
+            json.dumps({
+                "success": False,
+                "error": str(error)
+            }),
+            status_code=500,
+            mimetype="application/json"
+        )
+
+def run_etl_pipeline(
+    start_time_24h: datetime,
+    end_time: datetime,
+    report_date: str,
+    circle_id_filter: Optional[str] = None
+) -> Dict[str, Any]:
+    """
+    Core ETL pipeline logic.
+    Extracted for reusability and testing.
+    
+    Args:
+        start_time_24h: Start of report period
+        end_time: End of report period
+        report_date: Date string (YYYY-MM-DD)
+        circle_id_filter: Optional specific circle ID to process
+        
+    Returns:
+        Dictionary with success_count and error_count
+    """
     client = None
 
     try:
@@ -37,18 +132,17 @@ def main(myTimer: func.TimerRequest) -> None:
         # 2. EXTRACT - Fetch Circles and Progress Data
         # ========================================
         
-        # Get all unique circles
-        unique_circle_ids = circles_collection.distinct('circleId')
-        logging.info(f'Found {len(unique_circle_ids)} circles to process')
+        # Get circles to process (filtered or all)
+        if circle_id_filter:
+            unique_circle_ids = [circle_id_filter]
+            logging.info(f'Processing specific circle: {circle_id_filter}')
+        else:
+            unique_circle_ids = circles_collection.distinct('circleId')
+            logging.info(f'Found {len(unique_circle_ids)} circles to process')
 
         if len(unique_circle_ids) == 0:
             logging.info('No circles found. Exiting.')
-            return
-
-        # Define time range (last 24 hours)
-        end_time = datetime.now(timezone.utc)
-        start_time_24h = end_time - timedelta(hours=24)
-        report_date = end_time.strftime('%Y-%m-%d')
+            return {'success_count': 0, 'error_count': 0}
 
         logging.info(f'Report period: {start_time_24h.isoformat()} to {end_time.isoformat()}')
 
@@ -64,7 +158,12 @@ def main(myTimer: func.TimerRequest) -> None:
             try:
                 # Get circle info from first membership document
                 circle_doc = circles_collection.find_one({'circleId': circle_id})
-                circle_name = circle_doc.get('circleName', 'Unknown Circle') if circle_doc else 'Unknown Circle'
+                if not circle_doc:
+                    logging.warning(f'Circle {circle_id} not found in database. Skipping.')
+                    error_count += 1
+                    continue
+
+                circle_name = circle_doc.get('circleName', 'Unknown Circle')
                 logging.info(f'INFO - Processing circle: {circle_name} ({circle_id})')
 
                 # Query memberships for this circle
@@ -105,7 +204,7 @@ def main(myTimer: func.TimerRequest) -> None:
 
             except Exception as error:
                 error_count += 1
-                logging.error(f'Error processing circle {circle_id}: {str(error)}')
+                logging.error(f'Error processing circle {circle_id}: {str(error)}', exc_info=True)
                 # Continue processing other circles
 
         # ========================================
@@ -122,14 +221,14 @@ def main(myTimer: func.TimerRequest) -> None:
         # 6. SUMMARY
         # ========================================
         
-        duration = (datetime.now(timezone.utc) - start_time).total_seconds()
         logging.info('========================================')
         logging.info('Daily Report Generation Complete')
         logging.info(f'Total circles processed: {len(unique_circle_ids)}')
         logging.info(f'Reports generated: {success_count}')
         logging.info(f'Errors: {error_count}')
-        logging.info(f'Duration: {duration:.2f} seconds')
         logging.info('========================================')
+
+        return {'success_count': success_count, 'error_count': error_count}
 
     except Exception as error:
         logging.error(f'Fatal error in report generation: {str(error)}')
@@ -158,7 +257,9 @@ def generate_report(
     Generate report structure with aggregated data
     
     Args:
-        circle: Circle document from database
+        circle_id: Circle ID
+        circle_name: Circle name
+        total_students: Total student count
         progress_data: List of progress entries
         report_date: Date string (YYYY-MM-DD)
         start_time: Report period start
