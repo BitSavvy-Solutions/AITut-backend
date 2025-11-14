@@ -35,6 +35,5 @@ jobs:
           remote-build: true
           slot-name: 'Production'
           package: ${{ env.AZURE_FUNCTIONAPP_PACKAGE_PATH }}
-          publish-profile: ${{ secrets.AZUREAPPSERVICE_PUBLISHPROFILE_E6900CAE3BE8404487520329389BCFEF }}
           scm-do-build-during-deployment: true
           enable-oryx-build: true
