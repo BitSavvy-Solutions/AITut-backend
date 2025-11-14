@@ -1,6 +1,8 @@
 from bson.objectid import ObjectId
 from aitut_api.db import collection
 
+# Test auto-deploy v1
+
 class UserProfileDB:
     def __init__(self):
         self.collection = collection
