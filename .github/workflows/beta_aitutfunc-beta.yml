@@ -26,6 +26,13 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+      
+      - name: Login to Azure
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZUREAPPSERVICE_CLIENTID_1EA94ECB551244C9B11F1583D33112E7 }}
+          tenant-id: ${{ secrets.AZUREAPPSERVICE_TENANTID_7016A24BB65441959FBDBC04CB0890CA }}
+          subscription-id: ${{ secrets.AZUREAPPSERVICE_SUBSCRIPTIONID_06358EA794654E86AAE5FDA008BF163C }}
 
       - name: 'Deploy to Azure Functions'
         uses: Azure/functions-action@v1
