@@ -36,8 +36,7 @@ jobs:
 
       - name: Install dependencies
         run: |
-          cd src/aitut_api
-          pip install -r requirements.txt
+          pip install --target="./src/aitut_api" -r ./src/aitut_api/requirements.txt
 
       # Optional: Add step to run tests here
 
