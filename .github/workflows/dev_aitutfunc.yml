@@ -36,9 +36,7 @@ jobs:
 
       - name: Install dependencies
         run: |
-          pip install --target="./src/aitut_api" -r ./src/aitut_api/requirements.txt
-
-      # Optional: Add step to run tests here
+          pip install --target="./src/aitut_api/.python_packages/lib/site-packages" -r ./src/aitut_api/requirements.txt
 
       - name: Zip artifact for deployment
         run: |
