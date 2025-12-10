@@ -184,6 +184,7 @@ def handle_circle_users(collection, req):
                 "createdAt": 1, 
                 "timeSpentSeconds": 1, 
                 "percentComplete": 1,
+                "isCompleted": 1, 
                 # Keep titles for the "Current Lesson" display
                 "chapterId": 1, 
                 "materialId": 1, 
@@ -212,15 +213,20 @@ def handle_circle_users(collection, req):
             user["weeklyActivity"] = stats["weeklyActivity"] 
             user["weeklyLabels"] = stats["weeklyLabels"]
             user["totalStudyMinutes"] = stats["totalMinutes"]
-            # --- 🔥 NEW CODE START: Extract Completed Material IDs ---
+            
             # Create a list of unique material IDs this specific user has finished
+            # ✅ NEW FIXED CODE
             completed_ids = set()
             for p in user_history:
-                if p.get("materialId"):
+                # Check if materialId exists AND if it is marked as completed
+                if p.get("materialId") and (
+                    p.get("isCompleted") is True or 
+                    p.get("percentComplete", 0) >= 100
+                ):
                     completed_ids.add(p["materialId"])
-            
+
             user["completedMaterialIds"] = list(completed_ids)
-            # --- 🔥 NEW CODE END ---
+            
 
             # 2. Determine Latest Progress Entry (for "Current Lesson" display)
             if user_history:
