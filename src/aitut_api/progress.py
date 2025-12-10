@@ -215,7 +215,7 @@ def handle_post_progress(collection, req):
             )
         
         # Set timestamp for when this entry was created
-        current_time = datetime.now(timezone.utc).isoformat()
+        current_time = datetime.now(timezone.utc)
         data["createdAt"] = current_time
         
         # Insert into database
@@ -307,7 +307,7 @@ def handle_put_progress(collection, progress_id, req):
             )
         
         # Add updatedAt timestamp
-        update_data["updatedAt"] = datetime.now(timezone.utc).isoformat()
+        update_data["updatedAt"] = datetime.now(timezone.utc)
         
         # Update the record
         result = collection.update_one(
