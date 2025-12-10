@@ -1,6 +1,7 @@
 import azure.functions as func
 import sys, os, json, logging, uuid
 from datetime import datetime, timezone
+from bson.json_util import dumps
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 from db import get_collection
@@ -35,7 +36,7 @@ def handle_get_progress(collection, req):
                 )
                 
             return func.HttpResponse(
-                json.dumps({
+                dumps({
                     "success": True,
                     "data": progress_item
                 }),
@@ -66,7 +67,7 @@ def handle_get_progress(collection, req):
             # If latestOnly flag is set, return only the most recent entry
             if latest_only:
                 return func.HttpResponse(
-                    json.dumps({
+                    dumps({
                         "success": True,
                         "data": progress_items[0],
                         "message": "Latest progress entry"
@@ -82,7 +83,7 @@ def handle_get_progress(collection, req):
             is_material_completed = any(item.get("isCompleted", False) for item in progress_items)
                 
             return func.HttpResponse(
-                json.dumps({
+                dumps({
                     "success": True,
                     "data": progress_items,
                     "count": len(progress_items),
@@ -102,7 +103,7 @@ def handle_get_progress(collection, req):
             progress_items = list(collection.find(query, {"_id": 0}).sort("createdAt", -1))
             
             return func.HttpResponse(
-                json.dumps({
+                dumps({
                     "success": True,
                     "data": progress_items,
                     "count": len(progress_items)
@@ -119,7 +120,7 @@ def handle_get_progress(collection, req):
             progress_items = list(collection.find(query, {"_id": 0}).sort("createdAt", -1))
             
             return func.HttpResponse(
-                json.dumps({
+                dumps({
                     "success": True,
                     "data": progress_items,
                     "count": len(progress_items)
@@ -226,7 +227,7 @@ def handle_post_progress(collection, req):
             data.pop("_id", None)
         
         return func.HttpResponse(
-            json.dumps({
+            dumps({
                 "success": True,
                 "message": "Progress entry created",
                 "data": data
@@ -319,7 +320,7 @@ def handle_put_progress(collection, progress_id, req):
             # Get updated record
             updated = collection.find_one({"progressId": progress_id}, {"_id": 0})
             return func.HttpResponse(
-                json.dumps({
+                dumps({
                     "success": True,
                     "message": "Progress entry updated",
                     "data": updated
