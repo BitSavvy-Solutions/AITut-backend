@@ -1,6 +1,8 @@
+
 import azure.functions as func
 import sys, os, json, datetime, logging, uuid, re
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
+import pymongo
 
 # 1. Add local relative path (for local dev)
 local_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "."))
@@ -16,16 +18,253 @@ from db import get_collection
 
 app = func.FunctionApp()
 
-"""
-API User management
-----
-This Azure function API provides comprehensive user management functionality
-with MongoDB integration. It supports OAuth authentication (Microsoft and Google)
-and handles full CRUD operations for user accounts.
-"""
-def handle_get_users(collection, user_id=None, email=None): # MODIFIED: Add email parameter
-    """Handle GET requests"""
+
+# ------------------------------------------------------------
+# 🔥 GLOBAL JSON SERIALIZER (SAFE)
+# ------------------------------------------------------------
+def json_serializer(obj):
+    if isinstance(obj, datetime):
+        return obj.isoformat()
     try:
+        return str(obj)
+    except:
+        return None
+
+
+# ------------------------------------------------------------
+# 📊 STATS CALCULATION HELPER
+# ------------------------------------------------------------
+def calculate_user_stats(progress_list):
+    if not progress_list:
+        # Default labels for empty state (Last 7 days ending today)
+        now = datetime.now(timezone.utc)
+        empty_labels = [(now - timedelta(days=i)).strftime("%a") for i in range(6, -1, -1)]
+        return {
+            "streak": 0,
+            "weeklyActivity": [0] * 7,
+            "weeklyLabels": empty_labels, # Send labels to frontend
+            "totalMinutes": 0,
+            "lastActive": None
+        }
+
+    activity_dates = set()
+    rolling_week_activity = [0] * 7 
+    total_seconds = 0
+    
+    now_utc = datetime.now(timezone.utc)
+    today_date = now_utc.date()
+    start_date = today_date - timedelta(days=6)
+
+    # Generate labels for the return object (e.g., ["Thu", "Fri", ... "Wed"])
+    week_labels = []
+    for i in range(7):
+        d = start_date + timedelta(days=i)
+        week_labels.append(d.strftime("%a"))
+
+    last_active_dt = None
+
+    for p in progress_list:
+        created_at = p.get("createdAt")
+        if isinstance(created_at, str):
+            try:
+                dt = datetime.fromisoformat(created_at.replace('Z', '+00:00'))
+            except:
+                continue
+        elif isinstance(created_at, datetime):
+            dt = created_at
+        else:
+            continue
+
+        if last_active_dt is None or dt > last_active_dt:
+            last_active_dt = dt
+
+        date_obj = dt.date()
+        activity_dates.add(date_obj)
+        
+        seconds = p.get("timeSpentSeconds", 0)
+        total_seconds += seconds
+
+        if start_date <= date_obj <= today_date:
+            day_index = (date_obj - start_date).days
+            if 0 <= day_index <= 6:
+                rolling_week_activity[day_index] += round(seconds / 60)
+
+    # Streak Logic (Standard)
+    sorted_dates = sorted(list(activity_dates), reverse=True)
+    streak = 0
+    if sorted_dates:
+        latest_date = sorted_dates[0]
+        if latest_date == today_date:
+            streak = 1
+            check_date = today_date - timedelta(days=1)
+        elif latest_date == (today_date - timedelta(days=1)):
+            streak = 1
+            check_date = today_date - timedelta(days=2)
+        else:
+            streak = 0 
+            check_date = None
+
+        if streak > 0:
+            for d in sorted_dates:
+                if d == latest_date: continue 
+                if d == check_date:
+                    streak += 1
+                    check_date = check_date - timedelta(days=1)
+                else:
+                    break
+
+    return {
+        "streak": streak,
+        "weeklyActivity": rolling_week_activity,
+        "weeklyLabels": week_labels, # <--- NEW FIELD
+        "totalMinutes": round(total_seconds / 60),
+        "lastActive": last_active_dt
+    }
+
+# ------------------------------------------------------------
+# 🆕 CIRCLE LOGIC (runs ONLY when ?circleId=... is present)
+# ------------------------------------------------------------
+def handle_circle_users(collection, req):
+    """Handles fetching users by circleId with REAL calculated stats."""
+
+    circle_id = req.params.get("circleId")
+    if not circle_id:
+        return None  # not a circle request
+
+    include_latest_progress = req.params.get("includeLatestProgress", "false").lower() == "true"
+    include_mentors = req.params.get("includeMentors", "false").lower() == "true"
+
+    members_coll_name = os.getenv("CIRCLE_MEMBERS_COLLECTION_NAME", "circleMembers")
+    db = collection.database
+    members_coll = db[members_coll_name]
+
+    # Query circle members
+    member_query = {"circleId": circle_id}
+    if not include_mentors:
+        member_query["role"] = {"$ne": "mentor"}
+
+    members_list = list(members_coll.find(member_query))
+
+    if not members_list:
+        return func.HttpResponse(
+            json.dumps({"success": True, "data": [], "count": 0}, default=json_serializer),
+            status_code=200,
+            mimetype="application/json"
+        )
+
+    target_user_ids = [m["userId"] for m in members_list]
+    user_roles = {m["userId"]: m.get("role", "member") for m in members_list}
+
+    # Fetch user objects
+    users = list(collection.find(
+        {"userId": {"$in": target_user_ids}}, 
+        {
+            "_id": 0, 
+            "userId": 1, 
+            "profile": 1, 
+            "profilePictureUrl": 1, 
+            "streak": 1,
+            "lastLogin": 1
+        }
+    ))
+
+    # Add progress if requested
+    if include_latest_progress:
+        progress_db = get_collection("COURSE_DB_NAME", "PROGRESS_COLLECTION_NAME").database
+        progress_coll_name = os.getenv("PROGRESS_COLLECTION_NAME", "progress")
+        progress_coll = progress_db[progress_coll_name]
+
+        # 🚀 OPTIMIZATION: Fetch ALL progress for these users in one query
+        # We need history to calculate streaks, not just the latest entry
+        all_progress = list(progress_coll.find(
+            {"userId": {"$in": target_user_ids}},
+            {
+                "_id": 0, 
+                "userId": 1, 
+                "createdAt": 1, 
+                "timeSpentSeconds": 1, 
+                "percentComplete": 1,
+                "isCompleted": 1, 
+                # Keep titles for the "Current Lesson" display
+                "chapterId": 1, 
+                "materialId": 1, 
+                "materialTitle": 1, 
+                "lessonTitle": 1,
+                "courseId": 1
+            }
+        ))
+        # Group progress by userId
+        progress_by_user = {}
+        for p in all_progress:
+            uid = p["userId"]
+            if uid not in progress_by_user:
+                progress_by_user[uid] = []
+            progress_by_user[uid].append(p)
+
+        for user in users:
+            uid = user.get("userId")
+            user["circleRole"] = user_roles.get(uid)
+
+            user_history = progress_by_user.get(uid, [])
+            
+            # 1. Calculate Real Stats (Streak, Weekly Activity)
+            stats = calculate_user_stats(user_history)
+            user["streak"] = stats["streak"]
+            user["weeklyActivity"] = stats["weeklyActivity"] 
+            user["weeklyLabels"] = stats["weeklyLabels"]
+            user["totalStudyMinutes"] = stats["totalMinutes"]
+            
+            # Create a list of unique material IDs this specific user has finished
+            # ✅ NEW FIXED CODE
+            completed_ids = set()
+            for p in user_history:
+                # Check if materialId exists AND if it is marked as completed
+                if p.get("materialId") and (
+                    p.get("isCompleted") is True or 
+                    p.get("percentComplete", 0) >= 100
+                ):
+                    completed_ids.add(p["materialId"])
+
+            user["completedMaterialIds"] = list(completed_ids)
+            
+
+            # 2. Determine Latest Progress Entry (for "Current Lesson" display)
+            if user_history:
+                # Sort by createdAt desc
+                user_history.sort(key=lambda x: x.get("createdAt", ""), reverse=True)
+                latest_entry = user_history[0]
+                user["latestProgress"] = latest_entry
+                
+                # Ensure lastActive reflects the actual latest progress time
+                if stats["lastActive"]:
+                    user["profile"]["lastActive"] = stats["lastActive"]
+            else:
+                user["latestProgress"] = {}
+
+    return func.HttpResponse(
+        json.dumps({
+            "success": True,
+            "data": users,
+            "count": len(users),
+            "circleId": circle_id
+        }, default=json_serializer),
+        status_code=200,
+        mimetype="application/json"
+    )
+
+
+# ------------------------------------------------------------
+# 🔐 GET / PUT / DELETE / POST (preserved)
+# ------------------------------------------------------------
+def handle_get_users(collection, user_id=None, email=None, req=None):
+    """Senior dev's original logic — with circle pre-check performed externally."""
+    try:
+        # Run circle logic first if a request object is provided
+        if req is not None:
+            circle_response = handle_circle_users(collection, req)
+            if circle_response:
+                return circle_response  # early return when circleId provided
+
         # Build the query based on provided parameters
         query = {}
         if user_id:
@@ -38,11 +277,11 @@ def handle_get_users(collection, user_id=None, email=None): # MODIFIED: Add emai
                     "success": False,
                     "error": "Neither user_id nor email provided",
                     "message": "Either user id or email must be provided"
-                }), 
-                status_code=500, 
+                }),
+                status_code=500,
                 mimetype="application/json"
             )
-        
+
         user = collection.find_one(query)
         if not user:
             error_key = "ID" if user_id else "email"
@@ -56,7 +295,7 @@ def handle_get_users(collection, user_id=None, email=None): # MODIFIED: Add emai
                 status_code=404,
                 mimetype="application/json"
             )
-        
+
         # Pop internal ID and robustly format dates
         user.pop('_id', None)
         if 'joinDate' in user and isinstance(user['joinDate'], datetime):
@@ -72,7 +311,7 @@ def handle_get_users(collection, user_id=None, email=None): # MODIFIED: Add emai
             status_code=200,
             mimetype="application/json"
         )
-        
+
     except Exception as e:
         logging.error(f"GET operation failed: {str(e)}")
         return func.HttpResponse(
@@ -80,10 +319,11 @@ def handle_get_users(collection, user_id=None, email=None): # MODIFIED: Add emai
                 "success": False,
                 "error": "Database operation failed",
                 "message": "An unexpected error occurred. Please try again later."
-            }), 
-            status_code=500, 
+            }),
+            status_code=500,
             mimetype="application/json"
         )
+
 
 def handle_put_user(collection, user_id, req_body):
     """Handle PUT requests - update user"""
@@ -98,7 +338,7 @@ def handle_put_user(collection, user_id, req_body):
                 status_code=400,
                 mimetype="application/json"
             )
-        
+
         # Check if user exists
         existing_user = collection.find_one({"userId": user_id})
         if not existing_user:
@@ -111,10 +351,10 @@ def handle_put_user(collection, user_id, req_body):
                 status_code=404,
                 mimetype="application/json"
             )
-        
+
         # Prepare update data (only include fields that are provided)
         update_data = {}
-        
+
         if "email" in req_body:
             if "@" not in req_body["email"] or "." not in req_body["email"]:
                 return func.HttpResponse(
@@ -126,8 +366,8 @@ def handle_put_user(collection, user_id, req_body):
                     status_code=400,
                     mimetype="application/json"
                 )
-            
-            # addtnl check: if another user has the same email
+
+            # additional check: if another user has the same email
             email_check = collection.find_one({
                 "email": req_body["email"],
                 "userId": {"$ne": user_id}
@@ -143,10 +383,10 @@ def handle_put_user(collection, user_id, req_body):
                     mimetype="application/json"
                 )
             update_data["email"] = req_body["email"]
-        
+
         if "preferredLanguage" in req_body:
             update_data["preferredLanguage"] = req_body["preferredLanguage"]
-        
+
         if "name" in req_body:
             # validate name field
             name = req_body["name"]
@@ -160,7 +400,7 @@ def handle_put_user(collection, user_id, req_body):
                     status_code=400,
                     mimetype="application/json"
                 )
-            
+
             # check for min length
             name = name.strip()
             if len(name) < 2:
@@ -173,7 +413,7 @@ def handle_put_user(collection, user_id, req_body):
                     status_code=400,
                     mimetype="application/json"
                 )
-            
+
             # Check if name contains only valid characters for names
             # Allow letters, spaces, hyphens, apostrophes, and periods
             if not re.match(r"^[a-zA-ZÀ-ÿ\s\-'.]+$", name):
@@ -186,27 +426,27 @@ def handle_put_user(collection, user_id, req_body):
                     status_code=400,
                     mimetype="application/json"
                 )
-                        
+
             update_data["profile.name"] = req_body["name"]
-        
+
         if "microsoftUserId" in req_body:
             update_data["microsoftUserId"] = req_body["microsoftUserId"]
-        
+
         if "googleUserId" in req_body:
             update_data["googleUserId"] = req_body["googleUserId"]
-        
+
         if "authProvider" in req_body:
             update_data["authProvider"] = req_body["authProvider"]
-        
+
         if "profilePictureUrl" in req_body:
             update_data["profilePictureUrl"] = req_body["profilePictureUrl"]
-        
+
         if "lastLogin" in req_body:
             update_data["lastLogin"] = req_body["lastLogin"]
-        
+
         # Always update lastActive
         update_data["profile.lastActive"] = datetime.now(timezone.utc)
-        
+
         if not update_data:
             return func.HttpResponse(
                 json.dumps({
@@ -217,13 +457,13 @@ def handle_put_user(collection, user_id, req_body):
                 status_code=400,
                 mimetype="application/json"
             )
-        
+
         # Update user
         result = collection.update_one(
             {"userId": user_id},
             {"$set": update_data}
         )
-        
+
         if result.modified_count > 0:
             # Get updated user
             updated_user = collection.find_one({"userId": user_id})
@@ -232,7 +472,7 @@ def handle_put_user(collection, user_id, req_body):
                 updated_user['joinDate'] = updated_user['joinDate'].isoformat()
             if 'profile' in updated_user and 'lastActive' in updated_user['profile'] and isinstance(updated_user['profile']['lastActive'], datetime):
                 updated_user['profile']['lastActive'] = updated_user['profile']['lastActive'].isoformat()
-            
+
             return func.HttpResponse(
                 json.dumps({
                     "success": True,
@@ -251,7 +491,7 @@ def handle_put_user(collection, user_id, req_body):
                 status_code=200,
                 mimetype="application/json"
             )
-            
+
     except Exception as e:
         logging.error(f"PUT operation failed: {str(e)}")
         return func.HttpResponse(
@@ -263,6 +503,7 @@ def handle_put_user(collection, user_id, req_body):
             status_code=500,
             mimetype="application/json"
         )
+
 
 def handle_delete_user(collection, user_id):
     """Handle DELETE requests - delete user"""
@@ -277,7 +518,7 @@ def handle_delete_user(collection, user_id):
                 status_code=400,
                 mimetype="application/json"
             )
-        
+
         # Check if user exists
         existing_user = collection.find_one({"userId": user_id})
         if not existing_user:
@@ -290,10 +531,10 @@ def handle_delete_user(collection, user_id):
                 status_code=404,
                 mimetype="application/json"
             )
-        
+
         # Delete user
         result = collection.delete_one({"userId": user_id})
-        
+
         if result.deleted_count > 0:
             return func.HttpResponse(
                 json.dumps({
@@ -313,7 +554,7 @@ def handle_delete_user(collection, user_id):
                 status_code=500,
                 mimetype="application/json"
             )
-            
+
     except Exception as e:
         logging.error(f"DELETE operation failed: {str(e)}")
         return func.HttpResponse(
@@ -325,6 +566,7 @@ def handle_delete_user(collection, user_id):
             status_code=500,
             mimetype="application/json"
         )
+
 
 def handle_post_user(collection, req_body):
     """Handle POST requests - create user (moved from main function)"""
@@ -362,7 +604,7 @@ def handle_post_user(collection, req_body):
     auth_provider = req_body.get("authProvider")
     profile_picture_url = req_body.get("profilePictureUrl")
     last_login = req_body.get("lastLogin")
-    
+
     try:
         # Generate UUID for new user
         new_user_id = str(uuid.uuid4())
@@ -375,14 +617,14 @@ def handle_post_user(collection, req_body):
                     "success": False,
                     "error": "User already exists",
                     "message": "A user with this email already exists"
-                }), 
+                }),
                 status_code=409,
                 mimetype="application/json"
             )
 
         # user model with OAuth fields
         user_doc = {
-            "userId": new_user_id,    # changed all value instance of email to uuid variable
+            "userId": new_user_id,
             "email": email,
             "joinDate": datetime.now(timezone.utc),
             "preferredLanguage": language,
@@ -394,7 +636,7 @@ def handle_post_user(collection, req_body):
 
             # only include if provided
             "microsoftUserId": microsoft_user_id,  # Microsoft OAuth user ID
-            "googleUserId": google_user_id,     # Google OAuth user ID  
+            "googleUserId": google_user_id,     # Google OAuth user ID
             "authProvider": auth_provider,     # "microsoft" | "google" | "both"
             "profilePictureUrl": profile_picture_url, # Profile picture from OAuth provider
             "lastLogin": last_login       # Track user activity
@@ -402,7 +644,7 @@ def handle_post_user(collection, req_body):
 
         # insert user
         collection.insert_one(user_doc)
-        
+
         return func.HttpResponse(
             json.dumps({
                 "success": True,
@@ -413,11 +655,11 @@ def handle_post_user(collection, req_body):
                 "preferredLanguage": language,
                 "role": ["student", "mentor"],
                 "joinDate": user_doc["joinDate"].isoformat()
-            }), 
-            status_code=201, 
+            }),
+            status_code=201,
             mimetype="application/json"
         )
-    
+
     except Exception as e:
         logging.error(f"Database operation failed: {str(e)}")
         return func.HttpResponse(
@@ -425,12 +667,15 @@ def handle_post_user(collection, req_body):
                 "success": False,
                 "error": "Database operation failed",
                 "message": "An unexpected error occurred. Please try again later."
-            }), 
-            status_code=500, 
+            }),
+            status_code=500,
             mimetype="application/json"
         )
-    
-        
+
+
+# ------------------------------------------------------------
+# MASTER ENTRYPOINT
+# ------------------------------------------------------------
 def users_api(req: func.HttpRequest) -> func.HttpResponse:
     """
     Handles user-related API requests (GET, POST, PUT, DELETE).
@@ -455,11 +700,12 @@ def users_api(req: func.HttpRequest) -> func.HttpResponse:
 
     method = req.method.upper()
     user_id = req.route_params.get('id')
-    email_from_query = req.params.get('email') # MODIFIED: Get email param
+    email_from_query = req.params.get('email')  # Get email param
 
     # Route to appropriate handler based on HTTP method
     if method == "GET":
-        return handle_get_users(collection, user_id, email_from_query) # MODIFIED: Pass email param
+        # pass req so circle logic can be checked inside handler
+        return handle_get_users(collection, user_id, email_from_query, req=req)
     elif method == "POST":
         # Get request body for POST
         try:
@@ -474,7 +720,7 @@ def users_api(req: func.HttpRequest) -> func.HttpResponse:
                     status_code=400,
                     mimetype="application/json"
                 )
-            
+
         except ValueError:
             return func.HttpResponse(
                 json.dumps({
@@ -485,7 +731,7 @@ def users_api(req: func.HttpRequest) -> func.HttpResponse:
                 status_code=400,
                 mimetype="application/json"
             )
-        
+
         return handle_post_user(collection, req_body)
     elif method == "PUT":
         # Get request body for PUT
@@ -501,7 +747,7 @@ def users_api(req: func.HttpRequest) -> func.HttpResponse:
                     status_code=400,
                     mimetype="application/json"
                 )
-            
+
         except ValueError:
             return func.HttpResponse(
                 json.dumps({
@@ -512,7 +758,7 @@ def users_api(req: func.HttpRequest) -> func.HttpResponse:
                 status_code=400,
                 mimetype="application/json"
             )
-        
+
         return handle_put_user(collection, user_id, req_body)
     elif method == "DELETE":
         return handle_delete_user(collection, user_id)
