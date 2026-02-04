@@ -13,5 +13,5 @@ payments_module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(payments_module)
 
 # Create the main function that Azure Functions expects
-def main(req: func.QueueMessage) -> None:
+def main(req: func.HttpRequest) -> func.HttpResponse:
     return payments_module.main(req)

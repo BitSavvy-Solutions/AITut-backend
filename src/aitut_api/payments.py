@@ -15,12 +15,13 @@ endpoint_secret = os.environ.get("STRIPE_WEBHOOK_SECRET")
 frontend_url = os.environ.get("FRONTEND_URL", "http://localhost:5173")
 
 
-def create_checkout_session(req_body):
+def create_checkout_session(req):
     """
     Step 1: Create the Stripe Payment Link
     User buys $20 -> We add $20 to their balance.
     """
     try:
+        req_body = req.get_json()
         user_id = req_body.get('userId')
         amount_dollars = req_body.get('amount', 20) # Default $20
 
@@ -49,7 +50,7 @@ def create_checkout_session(req_body):
             cancel_url=f"{frontend_url}/profile?payment=cancelled",
             metadata={
                 "userId": user_id,
-                "creditsToAdd": str(amount_dollars)
+                "balanceToAdd": str(amount_dollars)
             }
         )
 
@@ -70,7 +71,10 @@ def handle_webhook(req):
     """
     Step 2: Listen for 'Payment Success' and update DB
     """
+    
     try:
+        logging.info(f"\n--- WEBHOOK RECEIVED ---")
+
         payload = req.get_body()
         sig_header = req.headers.get('stripe-signature')
         
@@ -85,18 +89,25 @@ def handle_webhook(req):
         session = event['data']['object']
         
         # Extract data from metadata
+        # then, get the dollar amount directly
         user_id = session.get("metadata", {}).get("userId")
-        # Get the dollar amount directly
         balance_to_add = float(session.get("metadata", {}).get("balanceToAdd", 0))
 
+        # 1. GET THE STRIPE ID
+        stripe_session_id = session.get("id") 
+
+        print(f"Metadata - User: {user_id}, Add: {balance_to_add}")
+
         if user_id and balance_to_add > 0:
-            logging.info(f"=== PAYMENT SUCCESS: Adding {balance_to_add} credits to {user_id} ===")
-            update_user_balance(user_id, balance_to_add)
+            logging.info(f"=== PAYMENT SUCCESS: Adding ${balance_to_add} credits to {user_id} ===")
+            update_user_balance(user_id, balance_to_add, stripe_session_id) # 2. PASS IT TO THE FUNCTION
+        else:
+            print(" >>> SKIPPING: Missing metadata")
 
     return func.HttpResponse(status_code=200)
 
 
-def update_user_balance(user_id, amount):
+def update_user_balance(user_id, amount, charge_id=None):
     """
     DB update: Balance is now stored in DOLLARS (Float)
     """
@@ -105,18 +116,32 @@ def update_user_balance(user_id, amount):
         transactions_collection = get_collection("USER_DB_NAME", "CREDIT_TRANSACTION_COLLECTION_NAME")
 
         if credits_collection is None:
-            logging.error("❌ DB Connection Failed")
+            logging.error("ERROR: DB Connection Failed")
             return
+        
+        # Get current balance for history
+        current_record = credits_collection.find_one({"userId": user_id})
+        balance_before = current_record.get("balance", 0.0) if current_record else 0.0
+        balance_after = balance_before + amount
+
+        # 3. USE THE STRIPE ID (OR FALLBACK TO UUID IF MISSING)
+        final_charge_id = charge_id if charge_id else str(uuid.uuid4())
 
         # 1. Add Transaction Record
         transactions_collection.insert_one({
             "transactionId": str(uuid.uuid4()),
+            "chargeId": final_charge_id, 
             "userId": user_id,
-            "amount": amount,
-            "creditChange": "CREDIT",
-            "type": "CREDIT", 
+            "creditChange": amount, 
+            "balanceBefore": balance_before,
+            "balanceAfter": balance_after,
             "transactionDate": datetime.now(timezone.utc).isoformat(),
-            "description": f"Purchased via Stripe"
+            "type": "CREDIT", 
+            "reason": "Stripe Top-up",
+            "details": {
+                "description": f"Purchased ${amount}",
+                "provider": "Stripe"
+            }
         })
 
         # 2. Update User Balance (Upsert)
