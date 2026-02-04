@@ -8,13 +8,6 @@ from db import get_collection
 
 app = func.FunctionApp()
 
-# --- PRICING CONFIGURATION (Simple Rate Card) ---
-# move this to a DB later
-PRICING = {
-    "gpt-3.5-turbo": {"input": 0.0000005, "output": 0.0000015}, # $0.50 / $1.50 per 1M tokens
-    "gpt-4":         {"input": 0.00003,   "output": 0.00006},   # $30.00 / $60.00 per 1M tokens
-}
-
 def handle_get_credits(collection, user_id: str):
     """
     Handles GET /credits/{userId} to fetch a user's credit balance.
@@ -110,9 +103,8 @@ def handle_chat_request(req, collection, outputQueueItem: func.Out[func.QueueMes
             input_tokens = len(user_prompt.split()) * 1.3  # Rough estimate
             output_tokens = 50 # Rough estimate
             
-            # --- 3. CALCULATE COST ---
-            rates = PRICING.get(model, PRICING["gpt-3.5-turbo"])
-            cost = (input_tokens * rates["input"]) + (output_tokens * rates["output"])
+            # --- 3. DUMMY VALUE ---
+            cost = 0.01
 
             # --- 4. SEND TO QUEUE (Background Deduction) ---
             queue_payload = {
