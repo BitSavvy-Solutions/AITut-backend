@@ -23,7 +23,7 @@ def create_checkout_session(req):
     try:
         req_body = req.get_json()
         user_id = req_body.get('userId')
-        amount_dollars = req_body.get('amount', 20) # Default $20
+        amount_dollars = float(req_body.get('amount', 20)) # Force conversion to float to handle strings like "5" or "5.50"
 
         if not user_id:
             return func.HttpResponse(
