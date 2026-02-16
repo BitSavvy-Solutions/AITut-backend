@@ -46,8 +46,8 @@ def create_checkout_session(req):
                 'quantity': 1,
             }],
             mode='payment',
-            success_url=f"{frontend_url}/profile?payment=success",
-            cancel_url=f"{frontend_url}/profile?payment=cancelled",
+            success_url=f"{frontend_url}/?payment=success",
+            cancel_url=f"{frontend_url}/?payment=cancelled",
             metadata={
                 "userId": user_id,
                 "balanceToAdd": str(amount_dollars)
