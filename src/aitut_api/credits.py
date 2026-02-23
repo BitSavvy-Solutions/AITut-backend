@@ -1,5 +1,5 @@
 import azure.functions as func
-import sys, os, json, logging
+import sys, os, json, logging, uuid
 from datetime import datetime, timezone
 
 # Add parent directory to path to import db utility
@@ -55,8 +55,94 @@ def handle_get_credits(collection, user_id: str):
             mimetype="application/json"
         )
 
-def credits_api(req: func.HttpRequest) -> func.HttpResponse:
-    """Main entry point for the Credits API."""
+
+def handle_chat_request(req, collection, outputQueueItem: func.Out[func.QueueMessage]):
+        """
+        Handles POST /chat requests.
+        1. Checks Balance (Gatekeeper)
+        2. Calls AI (Placeholder)
+        3. Calculates Cost
+        4. Queues Deduction
+        """
+        try:
+            req_body = req.get_json()
+            user_id = req.route_params.get("userId")
+            user_prompt = req_body.get("prompt")
+            model = req_body.get("model", "gpt-3.5-turbo") # Default to cheaper model
+
+            if not user_id or not user_prompt:
+                return func.HttpResponse(
+                    json.dumps({"error": "Missing userId or prompt"}), 
+                    status_code=400
+                )
+
+            # --- 1. THE GATEKEEPER: Check Balance ---
+            user_record = collection.find_one({"userId": user_id})
+            
+            # If user doesn't exist OR balance is 0 or less
+            current_balance = user_record.get("balance", 0.0) if user_record else 0.0
+            
+            if current_balance <= 0:
+                logging.info(f"DECLINED: User {user_id} blocked. Insufficient funds: {current_balance}")
+                return func.HttpResponse(
+                    json.dumps({
+                        "success": False, 
+                        "error": "Insufficient credits. Please top up.",
+                        "code": "INSUFFICIENT_FUNDS" # Frontend looks for this code to show payment modal
+                    }),
+                    status_code=402, # 402 Payment Required
+                    mimetype="application/json"
+                )
+
+            # --- 2. CALL AI (Simulated for this example) ---
+            # In reality, user call OpenAI/Anthropic here
+            # response = openai.ChatCompletion.create(...)
+            
+            # SIMULATED RESPONSE & USAGE
+            ai_response_text = "This is a simulated AI response."
+            input_tokens = len(user_prompt.split()) * 1.3  # Rough estimate
+            output_tokens = 50 # Rough estimate
+            
+            # --- 3. DUMMY VALUE ---
+            cost = 0.01
+
+            # --- 4. SEND TO QUEUE (Background Deduction) ---
+            queue_payload = {
+                "userId": user_id,
+                "cost": cost,
+                "chargeId": str(uuid.uuid4()),
+                "thread_id": req_body.get("thread_id", "unknown"),
+                "model": model,
+                "timestamp": datetime.now(timezone.utc).isoformat()
+            }
+            
+            # Write to the queue using the output binding
+            outputQueueItem.set(json.dumps(queue_payload))
+            logging.info(f"PAYMENT PROCESSED: Queued deduction of ${cost} for user {user_id}")
+
+            # --- 5. RETURN RESPONSE TO USER ---
+            return func.HttpResponse(
+                json.dumps({
+                    "success": True, 
+                    "response": ai_response_text,
+                    "usage": {"input": input_tokens, "output": output_tokens, "cost": cost}
+                }),
+                status_code=200,
+                mimetype="application/json"
+            )
+
+        except Exception as e:
+            logging.error(f"Chat request failed: {str(e)}")
+            return func.HttpResponse(
+                json.dumps({"error": "Internal Server Error"}), 
+                status_code=500
+            )
+
+def credits_api(req: func.HttpRequest, outputQueueItem: func.Out[func.QueueMessage]) -> func.HttpResponse:
+    """
+    Main entry point for the Credits API.
+    NEW: added 'outputQueueItem' to the signature to write to the queue
+    """
     logging.info('Credits API function processed a request.')
 
     # Use the USER_DB and the USER_CREDITS collection
@@ -73,6 +159,9 @@ def credits_api(req: func.HttpRequest) -> func.HttpResponse:
 
     if method == "GET":
         return handle_get_credits(collection, user_id)
+    elif method == "POST":
+        # assume POST is for Chat/Usage requests
+        return handle_chat_request(req, collection, outputQueueItem)
     else:
         return func.HttpResponse(
             json.dumps({"success": False, "error": f"Method {method} not allowed"}),

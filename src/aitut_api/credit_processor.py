@@ -14,7 +14,7 @@ def main(msg: func.QueueMessage):
     """
     Azure Function triggered by 'credit-deductions' queue (V1 Programming Model).
     """
-    logging.info('Credit deduction function processed a message (V1 Model).')
+    logging.info('>>> INITIALIZE: Credit deduction function processed a message (V1 Model). <<<')
 
     try:
         # --- 1. Parse and Validate the Queue Message ---
