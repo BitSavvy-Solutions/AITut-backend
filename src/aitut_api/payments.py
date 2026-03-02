@@ -119,10 +119,19 @@ def update_user_balance(user_id, amount, charge_id=None):
             logging.error("ERROR: DB Connection Failed")
             return
         
+        # --- SECURITY FIX: PREVENT DUPLICATES ---
+        # Check if we already processed this Stripe Charge ID
+        existing_transaction = transactions_collection.find_one({"chargeId": charge_id})
+        
+        if existing_transaction:
+            logging.info(f"⚠️ Duplicate Webhook received for {charge_id}. Skipping update.")
+            return # STOP HERE.
+        
         # Get current balance for history
         current_record = credits_collection.find_one({"userId": user_id})
         balance_before = current_record.get("balance", 0.0) if current_record else 0.0
         balance_after = balance_before + amount
+
 
         # 3. USE THE STRIPE ID (OR FALLBACK TO UUID IF MISSING)
         final_charge_id = charge_id if charge_id else str(uuid.uuid4())
