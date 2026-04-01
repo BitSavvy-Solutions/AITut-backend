@@ -1,0 +1,19 @@
+{
+    "scriptFile": "../auth.py",
+    "entryPoint": "auth_api",
+    "bindings": [
+      {
+        "authLevel": "anonymous",
+        "type": "httpTrigger",
+        "direction": "in",
+        "name": "req",
+        "methods": ["post"],
+        "route": "auth/{action}"
+      },
+      {
+        "type": "http",
+        "direction": "out",
+        "name": "$return"
+      }
+    ]
+  }

@@ -8,3 +8,4 @@ python-dotenv
 azure-storage-blob
 PyJWT
 stripe
+requests
