@@ -8,7 +8,7 @@ import requests as http_requests
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), ".")))
 from db import get_collection
 
-TOKEN_PREFIX = "aitut_sk_"
+TOKEN_PREFIX = "ethiverse_sk_"
 TOKEN_EXPIRY_DAYS = 7
 
 
