@@ -18,6 +18,9 @@ from db import get_collection
 
 app = func.FunctionApp()
 
+_cached_user_count = None
+_last_count_fetch = None
+CACHE_TTL_SECONDS = 300  # Cache the count for 5 minutes
 
 # ------------------------------------------------------------
 # 🔥 GLOBAL JSON SERIALIZER (SAFE)
@@ -265,6 +268,35 @@ def handle_get_users(collection, user_id=None, email=None, req=None):
             if circle_response:
                 return circle_response  # early return when circleId provided
 
+        # ADDED: Handle the count request with in-memory caching
+            if req.params.get("action") == "count":
+                global _cached_user_count, _last_count_fetch
+                now = datetime.now(timezone.utc)
+                
+                # If cache is empty or expired, hit the database
+                if _cached_user_count is None or _last_count_fetch is None or (now - _last_count_fetch).total_seconds() > CACHE_TTL_SECONDS:
+                    
+                    # --- NEW FILTER LOGIC ---
+                    query = {
+                        # Exclude test users (emails ending in @example.com)
+                        "email": {"$not": {"$regex": "@example\.com$", "$options": "i"}}
+                        
+                        # ---------------------------------------------------------
+                        # TODO: Uncomment this after AIDA launch when we have 
+                        # enough pure AIDA users to show off!
+                        # ---------------------------------------------------------
+                        # "appId": "AIDA"
+                    }
+                    
+                    _cached_user_count = collection.count_documents(query)
+                    _last_count_fetch = now
+                
+                return func.HttpResponse(
+                    json.dumps({"success": True, "count": _cached_user_count}),
+                    status_code=200,
+                    mimetype="application/json"
+                )
+        
         # Build the query based on provided parameters
         query = {}
         if user_id:
@@ -367,7 +399,7 @@ def handle_put_user(collection, user_id, req_body):
                     mimetype="application/json"
                 )
 
-            # additional check: if another user has the same email
+            # ADDED check: if another user has the same email
             email_check = collection.find_one({
                 "email": req_body["email"],
                 "userId": {"$ne": user_id}
@@ -575,6 +607,9 @@ def handle_post_user(collection, req_body):
     language = req_body.get("preferredLanguage")
     name = req_body.get("name")
 
+    # NEW: Catch the app ID (e.g., "AIDA" or "AITutor")
+    app_id = req_body.get("appId", "AITutor") # Default to AITutor if not provided
+
     # check for missing required fields
     if not (email and language and name):
         return func.HttpResponse(
@@ -629,6 +664,7 @@ def handle_post_user(collection, req_body):
             "joinDate": datetime.now(timezone.utc),
             "preferredLanguage": language,
             "role": ["student", "mentor"],
+            "appId": app_id,  # Track which app the user belongs to (e.g., AIDA vs AITutor)
             "profile": {
                 "name": name,
                 "lastActive": datetime.now(timezone.utc)
