@@ -274,10 +274,10 @@ def handle_get_users(collection, user_id=None, email=None, req=None):
                 now = datetime.now(timezone.utc)
                 
                 # If cache is empty or expired, hit the database
-                if _cached_user_count is None or _last_count_fetch is None or (now - _last_count_fetch).total_seconds() > CACHE_TTL_SECONDS:
+                if _cached_user_count is None or _last_count_fetch is None or not isinstance(_cached_user_count, dict) or (now - _last_count_fetch).total_seconds() > CACHE_TTL_SECONDS:
                     
                     # --- NEW FILTER LOGIC ---
-                    query = {
+                    base_filter = {
                         # Exclude test users (emails ending in @example.com)
                         "email": {"$not": {"$regex": "@example\.com$", "$options": "i"}}
                         
@@ -288,11 +288,38 @@ def handle_get_users(collection, user_id=None, email=None, req=None):
                         # "appId": "AIDA"
                     }
                     
-                    _cached_user_count = collection.count_documents(query)
+                    # Helper to create time-based queries
+                    def get_time_query(days_ago):
+                        dt = now - timedelta(days=days_ago)
+                        return {
+                            "$and": [
+                                base_filter,
+                                {
+                                    "$or": [
+                                        {"profile.lastActive": {"$gte": dt}},
+                                        {"lastLogin": {"$gte": dt}},
+                                        {"joinDate": {"$gte": dt}}
+                                    ]
+                                }
+                            ]
+                        }
+
+                    # Calculate stats
+                    total = collection.count_documents(base_filter)
+                    dau = collection.count_documents(get_time_query(1))   # Last 24 hours
+                    wau = collection.count_documents(get_time_query(7))   # Last 7 days
+                    mau = collection.count_documents(get_time_query(30))  # Last 30 days
+                    
+                    _cached_user_count = {
+                        "total": total,
+                        "dau": dau,
+                        "wau": wau,
+                        "mau": mau
+                    }
                     _last_count_fetch = now
                 
                 return func.HttpResponse(
-                    json.dumps({"success": True, "count": _cached_user_count}),
+                    json.dumps({"success": True, "data": _cached_user_count}),
                     status_code=200,
                     mimetype="application/json"
                 )
@@ -360,34 +387,56 @@ def handle_get_users(collection, user_id=None, email=None, req=None):
 def handle_put_user(collection, user_id, req_body):
     """Handle PUT requests - update user"""
     try:
-        if not user_id:
+        # ADDED: Check if an email was passed in the body to identify the user
+        target_email = req_body.get("email") if req_body else None
+
+        if not user_id and not target_email:
             return func.HttpResponse(
                 json.dumps({
                     "success": False,
-                    "error": "Missing user ID",
-                    "message": "User ID is required for update operation"
+                    "error": "Missing identifier",
+                    "message": "User ID or email is required for update operation"
                 }),
                 status_code=400,
                 mimetype="application/json"
             )
 
-        # Check if user exists
-        existing_user = collection.find_one({"userId": user_id})
+        # Check if user exists using either user_id OR email
+        query = {"userId": user_id} if user_id else {"email": target_email}
+        existing_user = collection.find_one(query)
+        
         if not existing_user:
+            identifier_used = user_id if user_id else target_email
             return func.HttpResponse(
                 json.dumps({
                     "success": False,
                     "error": "User not found",
-                    "message": f"User with ID {user_id} not found"
+                    "message": f"User with identifier {identifier_used} not found"
                 }),
                 status_code=404,
+                mimetype="application/json"
+            )
+        
+        # ADDED: If we found the user via email, grab their user_id so the rest of the code works perfectly
+        if not user_id:
+            user_id = existing_user.get("userId")
+
+        # ADDED: Fast-track for activity pings
+        if req_body.get("action") == "ping":
+            collection.update_one(
+                {"userId": user_id},
+                {"$set": {"profile.lastActive": datetime.now(timezone.utc)}}
+            )
+            return func.HttpResponse(
+                json.dumps({"success": True, "message": "Activity recorded"}),
+                status_code=200,
                 mimetype="application/json"
             )
 
         # Prepare update data (only include fields that are provided)
         update_data = {}
 
-        if "email" in req_body:
+        if "email" in req_body and req_body.get("action") != "ping":
             if "@" not in req_body["email"] or "." not in req_body["email"]:
                 return func.HttpResponse(
                     json.dumps({
