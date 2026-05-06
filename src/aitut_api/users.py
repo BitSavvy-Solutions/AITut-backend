@@ -276,47 +276,80 @@ def handle_get_users(collection, user_id=None, email=None, req=None):
                 # If cache is empty or expired, hit the database
                 if _cached_user_count is None or _last_count_fetch is None or not isinstance(_cached_user_count, dict) or (now - _last_count_fetch).total_seconds() > CACHE_TTL_SECONDS:
                     
-                    # --- NEW FILTER LOGIC ---
-                    base_filter = {
-                        # Exclude test users (emails ending in @example.com)
-                        "email": {"$not": {"$regex": "@example\.com$", "$options": "i"}}
-                        
-                        # ---------------------------------------------------------
-                        # TODO: Uncomment this after AIDA launch when we have 
-                        # enough pure AIDA users to show off!
-                        # ---------------------------------------------------------
-                        # "appId": "AIDA"
-                    }
-                    
-                    # Helper to create time-based queries
-                    def get_time_query(days_ago):
-                        dt = now - timedelta(days=days_ago)
-                        return {
-                            "$and": [
-                                base_filter,
-                                {
-                                    "$or": [
-                                        {"profile.lastActive": {"$gte": dt}},
-                                        {"lastLogin": {"$gte": dt}},
-                                        {"joinDate": {"$gte": dt}}
-                                    ]
-                                }
-                            ]
-                        }
+                    try:
+                        db = collection.database
+                        credit_coll = db["credit_transactions"]
+                        user_coll_name = collection.name # Dynamically get the users collection name
 
-                    # Calculate stats
-                    total = collection.count_documents(base_filter)
-                    dau = collection.count_documents(get_time_query(1))   # Last 24 hours
-                    wau = collection.count_documents(get_time_query(7))   # Last 7 days
-                    mau = collection.count_documents(get_time_query(30))  # Last 30 days
+                        # --- FILTER LOGIC ---
+                        base_filter = {
+                            # Exclude test users (emails ending in @example.com)
+                            "email": {"$not": {"$regex": "@example\.com$", "$options": "i"}}
+                            
+                            # ---------------------------------------------------------
+                            # TODO: Uncomment this after AIDA launch when we have 
+                            # enough pure AIDA users to show off!
+                            # ---------------------------------------------------------
+                            # "appId": "AIDA"
+                        }
                     
-                    _cached_user_count = {
-                        "total": total,
-                        "dau": dau,
-                        "wau": wau,
-                        "mau": mau
-                    }
-                    _last_count_fetch = now
+                        # 1. TOTAL USERS (counts all registered users)
+                        total = collection.count_documents(base_filter)
+                        
+                        # 2. HELPER FOR DAU, WAU, MAU (Using credit_transactions)
+                        def get_active_count(days):
+                            time_ago = now - timedelta(days=days)
+                            time_ago_str = time_ago.isoformat()
+                            
+                            pipeline = [
+                                # Step 1: Get transactions in the time window
+                                {"$match": {
+                                    "$or": [
+                                        {"transactionDate": {"$gte": time_ago_str}},
+                                        {"transactionDate": {"$gte": time_ago}}
+                                    ]
+                                }},
+                                # Step 2: Group by userId (Unique users only)
+                                {"$group": {"_id": "$userId"}},
+                                # Step 3: Join with users collection to check emails
+                                {"$lookup": {
+                                    "from": user_coll_name,
+                                    "localField": "_id",
+                                    "foreignField": "userId",
+                                    "as": "user_info"
+                                }},
+                                {"$unwind": "$user_info"},
+                                # Step 4: Apply your base_filter to exclude test emails
+                                {"$match": {
+                                    "user_info.email": base_filter["email"]
+                                    
+                                    # TODO: When you uncomment appId above, uncomment this too!
+                                    # "user_info.appId": "AIDA" 
+                                }},
+                                # Step 5: Count them
+                                {"$count": "active_users"}
+                            ]
+                            
+                            res = list(credit_coll.aggregate(pipeline))
+                            return res[0]["active_users"] if res else 0
+
+                        # 3. Calculate DAU (1 day), WAU (7 days), MAU (30 days)
+                        dau = get_active_count(1)
+                        wau = get_active_count(7)
+                        mau = get_active_count(30)
+                        
+                        _cached_user_count = {
+                            "total": total,
+                            "dau": dau,
+                            "wau": wau,
+                            "mau": mau
+                        }
+                        _last_count_fetch = now
+
+                    except Exception as e:
+                        logging.error(f"Error fetching active user count: {e}")
+                        if _cached_user_count is None:
+                            _cached_user_count = {"total": 0, "dau": 0, "wau": 0, "mau": 0}
                 
                 return func.HttpResponse(
                     json.dumps({"success": True, "data": _cached_user_count}),
