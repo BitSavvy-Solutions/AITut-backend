@@ -215,10 +215,51 @@ def handle_post_progress(collection, req):
                 mimetype="application/json"
             )
         
-        # Set timestamp for when this entry was created
-        current_time = datetime.now(timezone.utc)
-        data["createdAt"] = current_time
+        # ==========================================
+        # NEW: CUSTOM CREATED_AT & DEDUPLICATION
+        # ==========================================
         
+        # 1. Handle custom createdAt (from n8n) or default to now
+        if "createdAt" in data:
+            try:
+                # Parse ISO string from n8n (e.g., "2023-10-27T10:00:00Z")
+                parsed_date = datetime.fromisoformat(data["createdAt"].replace('Z', '+00:00'))
+                data["createdAt"] = parsed_date
+            except ValueError:
+                return func.HttpResponse(
+                    json.dumps({
+                        "success": False, 
+                        "error": "Invalid date format", 
+                        "message": "createdAt must be ISO 8601 format"
+                    }),
+                    status_code=400, mimetype="application/json"
+                )
+        else:
+            data["createdAt"] = datetime.now(timezone.utc)
+
+        # 2. Deduplication Check
+        # If an entry with the exact same user, material, and timestamp exists, skip it.
+         # 2. Deduplication Check
+        existing_entry = collection.find_one({
+            "userId": data["userId"],
+            "materialId": data["materialId"],
+            "createdAt": data["createdAt"]
+        })
+        
+        if existing_entry:
+            existing_entry.pop("_id", None)
+            return func.HttpResponse(
+                dumps({
+                    "success": False,
+                    "error": "Duplicate Entry",
+                    "message": "Progress entry rejected: Another message exists for this material at the exact same creation time.",
+                    "data": existing_entry
+                }),
+                status_code=409, # 409 Conflict
+                mimetype="application/json"
+            )
+        # ==========================================
+
         # Insert into database
         collection.insert_one(data)
         
@@ -422,6 +463,87 @@ def handle_delete_progress(collection, progress_id):
             status_code=500,
             mimetype="application/json"
         )
+
+
+def handle_slack_sync(collection, req):
+    """Handles bulk progress syncing from Slack via n8n"""
+    try:
+        data = req.get_json()
+        email = data.get("email")
+        course_id = data.get("courseId")
+        message_ts = data.get("messageTs") # Slack timestamp, e.g., "1738234567.123456"
+        updates = data.get("updates", [])
+
+        if not all([email, course_id, message_ts, updates]):
+            return func.HttpResponse(json.dumps({"error": "Missing required fields"}), status_code=400)
+
+        # 1. Get User ID from Users table
+        user_coll = get_collection("USER_DB_NAME", "USER_COLLECTION_NAME")
+        user = user_coll.find_one({"email": email})
+        if not user:
+            return func.HttpResponse(json.dumps({"error": f"User {email} not found"}), status_code=404)
+        
+        user_id = user["userId"]
+
+        # 2. Convert Slack timestamp to UTC datetime
+        slack_dt = datetime.fromtimestamp(float(message_ts), tz=timezone.utc)
+
+        # 3. Get Commit SHA and Material Hashes from Azure Blob Storage
+        latest_ptr = get_blob_content_json(f"manifests/{course_id}/latest.json")
+        commit_sha = latest_ptr.get("latestCommitSha") if latest_ptr else "unknown_commit"
+        
+        manifest = get_blob_content_json(f"manifests/{course_id}/{commit_sha}.json")
+        hash_map = {}
+        if manifest:
+            for ch in manifest.get("chapters", []):
+                for mat in ch.get("materials", []):
+                    # Map materialId to its hash
+                    hash_map[mat["materialId"]] = mat.get("hash", "slack_sync_hash")
+
+        # 4. Process Updates and Dedupe
+        inserted_count = 0
+        for upd in updates:
+            mat_id = upd["materialId"]
+            
+            # DEDUPE CHECK: Does this exact update already exist?
+            existing = collection.find_one({
+                "userId": user_id,
+                "materialId": mat_id,
+                "createdAt": slack_dt
+            })
+            
+            if existing:
+                continue # Skip duplicate
+
+            # Combine text if there are multiple matches for the same material
+            combined_text = "\n".join([u["updateText"] for u in upd["allMatches"]])
+
+            new_entry = {
+                "progressId": str(uuid.uuid4()),
+                "userId": user_id,
+                "courseId": course_id,
+                "chapterId": upd["materialDetails"]["chapterId"],
+                "materialId": mat_id,
+                "commitSha": commit_sha,
+                "materialHash": hash_map.get(mat_id, "slack_sync_hash"),
+                "timeSpentSeconds": 1800, # Default 30 mins
+                "updateText": combined_text,
+                "isCompleted": False, # Set to false as requested
+                "createdAt": slack_dt, # Set to Slack message time as requested
+                "source": "slack"
+            }
+            collection.insert_one(new_entry)
+            inserted_count += 1
+
+        return func.HttpResponse(
+            json.dumps({"success": True, "inserted": inserted_count, "message": "Sync complete"}),
+            status_code=200,
+            mimetype="application/json"
+        )
+
+    except Exception as e:
+        logging.error(f"Slack sync failed: {str(e)}")
+        return func.HttpResponse(json.dumps({"error": str(e)}), status_code=500)
 
 def progress_api(req: func.HttpRequest) -> func.HttpResponse:
     """Main entry point for the progress API"""
