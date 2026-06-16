@@ -1,4 +1,3 @@
-
 import azure.functions as func
 import sys, os, json, datetime, logging, uuid, re
 from datetime import datetime, timezone, timedelta
@@ -686,19 +685,26 @@ def handle_post_user(collection, req_body):
     """Handle POST requests - create user (moved from main function)"""
     # required fields
     email = req_body.get("email")
-    language = req_body.get("preferredLanguage")
+    language = req_body.get("preferredLanguage", "en") # Default to 'en'
+    
+    # Default name to email prefix if not provided (useful for Slack syncs)
     name = req_body.get("name")
+    if email and not name:
+        name = email.split('@')[0]
 
     # NEW: Catch the app ID (e.g., "AIDA" or "AITutor")
     app_id = req_body.get("appId", "AITutor") # Default to AITutor if not provided
+    
+    # NEW: Catch circleId to automatically assign user to a circle upon creation
+    circle_id = req_body.get("circleId")
 
     # check for missing required fields
-    if not (email and language and name):
+    if not email:
         return func.HttpResponse(
             json.dumps({
                 "success": False,
                 "error": "Missing required fields",
-                "message": "Missing required fields: email, preferredLanguage, name"
+                "message": "Missing required field: email"
             }),
             status_code=400,
             mimetype="application/json"
@@ -762,6 +768,24 @@ def handle_post_user(collection, req_body):
 
         # insert user
         collection.insert_one(user_doc)
+        
+        # NEW: Add to circle if provided
+        if circle_id:
+            try:
+                db = collection.database
+                members_coll_name = os.getenv("CIRCLE_MEMBERS_COLLECTION_NAME", "circleMembers")
+                members_coll = db[members_coll_name]
+                
+                # Check if already in circle (just in case)
+                if not members_coll.find_one({"circleId": circle_id, "userId": new_user_id}):
+                    members_coll.insert_one({
+                        "circleId": circle_id,
+                        "userId": new_user_id,
+                        "role": "member",
+                        "joinedAt": datetime.now(timezone.utc).isoformat()
+                    })
+            except Exception as e:
+                logging.error(f"Failed to add new user to circle {circle_id}: {str(e)}")
 
         return func.HttpResponse(
             json.dumps({
