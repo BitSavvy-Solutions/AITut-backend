@@ -129,6 +129,25 @@ def handle_get_progress(collection, req):
                 mimetype="application/json"
             )
         
+        # ==========================================
+        # Priority 5: Get all entries for a course (For Mentor Dashboard)
+        # ==========================================
+        elif course_id:
+            query["courseId"] = course_id
+            
+            # Sort by createdAt descending (newest first)
+            progress_items = list(collection.find(query, {"_id": 0}).sort("createdAt", -1))
+            
+            return func.HttpResponse(
+                dumps({
+                    "success": True,
+                    "data": progress_items,
+                    "count": len(progress_items)
+                }),
+                status_code=200,
+                mimetype="application/json"
+            )
+
         # Invalid query parameters
         else:
             return func.HttpResponse(
