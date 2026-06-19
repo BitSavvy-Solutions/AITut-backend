@@ -784,6 +784,19 @@ def handle_post_user(collection, req_body):
                         "role": "member",
                         "joinedAt": datetime.now(timezone.utc).isoformat()
                     })
+
+                # Ensure the circle exists in the circles collection
+                circles_coll_name = os.getenv("CIRCLES_COLLECTION_NAME", "circles")
+                circles_coll = db[circles_coll_name]
+                
+                if not circles_coll.find_one({"circleId": circle_id}):
+                    circles_coll.insert_one({
+                        "circleId": circle_id,
+                        "name": circle_id, # You can customize the display name here
+                        "createdAt": datetime.now(timezone.utc).isoformat()
+                    })
+                    logging.info(f"Created new circle: {circle_id}")
+                    
             except Exception as e:
                 logging.error(f"Failed to add new user to circle {circle_id}: {str(e)}")
 
