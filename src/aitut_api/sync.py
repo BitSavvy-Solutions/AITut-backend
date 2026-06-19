@@ -94,6 +94,7 @@ def sync_api(req: func.HttpRequest) -> func.HttpResponse:
             return func.HttpResponse(f"Could not fetch course.json from {repo_full_name}", status_code=500)
         
         manifest = json.loads(course_json_content)
+        manifest["courseId"] = course_id
         manifest["commitSha"] = commit_sha
 
         # 2. Iterate through chapters defined in course.json to fetch their metadata
