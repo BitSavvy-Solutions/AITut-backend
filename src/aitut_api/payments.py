@@ -68,41 +68,32 @@ def create_checkout_session(req):
 
 
 def handle_webhook(req):
-    """
-    Step 2: Listen for 'Payment Success' and update DB
-    """
-    
-    try:
-        logging.info(f"\n--- WEBHOOK RECEIVED ---")
+    logging.info("--- WEBHOOK RECEIVED ---")
 
+    try:
         payload = req.get_body()
         sig_header = req.headers.get('stripe-signature')
+        event = stripe.Webhook.construct_event(payload, sig_header, endpoint_secret)
+    except ValueError:
+        return func.HttpResponse("Webhook Error: invalid payload", status_code=400)
+    except stripe.SignatureVerificationError:
+        return func.HttpResponse("Webhook Error: invalid signature", status_code=400)
         
-        event = stripe.Webhook.construct_event(
-            payload, sig_header, endpoint_secret
-        )
-    except Exception as e:
-        return func.HttpResponse(f"Webhook Error: {str(e)}", status_code=400)
-
-    # Handle the event
     if event['type'] == 'checkout.session.completed':
-        session = event['data']['object']
-        
-        # Extract data from metadata
-        # then, get the dollar amount directly
+        # FIX: convert StripeObject to a plain dict before using .get()
+        session = event['data']['object'].to_dict()
+
         user_id = session.get("metadata", {}).get("userId")
         balance_to_add = float(session.get("metadata", {}).get("balanceToAdd", 0))
-
-        # 1. GET THE STRIPE ID
-        stripe_session_id = session.get("id") 
-
-        print(f"Metadata - User: {user_id}, Add: {balance_to_add}")
+        stripe_session_id = session.get("id")
 
         if user_id and balance_to_add > 0:
-            logging.info(f"=== PAYMENT SUCCESS: Adding ${balance_to_add} credits to {user_id} ===")
-            update_user_balance(user_id, balance_to_add, stripe_session_id) # 2. PASS IT TO THE FUNCTION
+            ok = update_user_balance(user_id, balance_to_add, stripe_session_id)
+            if not ok:
+                # Return 500 so Stripe retries (its documented behavior)
+                return func.HttpResponse("Balance update failed", status_code=500)
         else:
-            print(" >>> SKIPPING: Missing metadata")
+            logging.warning("Skipping event: missing metadata")
 
     return func.HttpResponse(status_code=200)
 
